@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="sv"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Flödessimulering rum</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--card:#f3f3f1;--line:#111;--grid:#ddd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#191919;--fg:#eee;--mut:#aaa;--card:#262626;--line:#fff;--grid:#333}}
+body{margin:0;padding:12px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+h1{font-size:18px;margin:0 0 6px}p{color:var(--mut);font-size:13px;margin:4px 0}
+canvas{max-width:100%;height:auto;background:var(--card);border-radius:8px;touch-action:none}
+button,label{font-size:13px;margin:4px 6px 4px 0}button{padding:6px 10px}
+input[type=number]{width:60px}
+fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px 8px}legend{font-size:12px;color:var(--mut)}
+#m{font-size:14px;margin-top:6px}
+</style></head><body>
+<h1>Flöde i rum (golv + upp till fyra väggar, utvikt)</h1>
+<p>Golvet ligger i mitten och väggarna är utvikta runt det (norr överst, söder nederst, väster till vänster, öster till höger). Tilluft: klicka/dra på celler. Lister: dra en rak linje, drar du över en befintlig tas den bort. Utsug: klicka på en cell för att lägga till, klicka på ett befintligt utsug för att ta bort det (minst ett krävs).</p>
+<canvas id="c" width="640" height="640"></canvas>
+<div>
+<label><input type="radio" name="md" value="tilluft" checked> Sätt tilluft</label><label><input type="radio" name="md" value="lister"> Sätt lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
+<button id="clri">Rensa tilluft</button><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
+</div>
+<fieldset><legend>Geometri (ändring nollställer tilluft, lister och utsug)</legend>
+<label>Golv X (m) <input id="X" type="number" value="3.7" step="0.1" min="0.1"></label><label>Golv Y (m) <input id="Y" type="number" value="7" step="0.1" min="0.1"></label><label>Vägghöjd Z (m) <input id="Z" type="number" value="2.1" step="0.1" min="0.1"></label><label>Cellstorlek (cm) <input id="CS" type="number" value="15" step="1" min="1"></label></fieldset>
+<fieldset><legend>Väggar (av/på)</legend>
+<label><input type="checkbox" id="wN" checked> Norr</label><label><input type="checkbox" id="wS" checked> Söder</label><label><input type="checkbox" id="wW" checked> Väster</label><label><input type="checkbox" id="wE" checked> Öster</label></fieldset>
+<fieldset><legend>Koppling mellan väggar i hörnen (kräver att båda väggarna är på)</legend>
+<label><input type="checkbox" id="sNW"> Nordväst</label><label><input type="checkbox" id="sNE"> Nordöst</label><label><input type="checkbox" id="sSW"> Sydväst</label><label><input type="checkbox" id="sSE"> Sydöst</label></fieldset>
+<fieldset><legend>Golvtyp</legend>
+<label><input type="radio" name="ft" value="plast" checked> Plaston</label><label><input type="radio" name="ft" value="air"> Luftspalt</label><label>Spalt <input id="GAP" type="range" min="1" max="4" step="0.5" value="2"> <span id="gv">2 cm</span></label></fieldset>
+<fieldset><legend>Plaston (väggar, och golv om plaston valts) och flöde</legend>
+<label>Spalthöjd (mm) <input id="H" type="number" value="6" step="1" min="1"></label><label>Pelardiameter (mm) <input id="D" type="number" value="10" step="1" min="1"></label><label>Pelare, andel av yta (%) <input id="PHI" type="number" value="50" step="5" min="1" max="90"></label><label>Totalt luftflöde (l/s) <input id="QT" type="number" value="1.08" step="0.1" min="0.001"></label><label>Riktvärde (m³/h per m² yta) <input id="RV" type="number" value="0.15" step="0.01" min="0.001"></label><button id="setq">Sätt flöde efter riktvärde (golv + väggar)</button></fieldset>
+<fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
+<label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
+<div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
+<div id="m"></div>
+<div id="pr" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
+<script>
+const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).value);
+const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
+const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
+let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,busy=false;
+let reg,actv,cells=[],cornerIdx=[],bR,bD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
+const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
+const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
+const act=(r,c)=>r>=0&&c>=0&&r<Hh&&c<W&&actv[r*W+c]===1;
+function init(){
+  let X=gv('X'),Y=gv('Y'),Z=gv('Z'),c=gv('CS')/100;
+  if(!(X>0&&Y>0&&Z>0&&c>0))return;
+  c=Math.max(c,Math.max(X,Y,Z)/48);cs=c;
+  const a=Math.max(1,Math.round(X/c)),b=Math.max(1,Math.round(Y/c)),z=Math.max(1,Math.round(Z/c));
+  if(a===nx&&b===ny&&z===nz)return;
+  nx=a;ny=b;nz=z;W=2*nz+nx;Hh=2*nz+ny;G=W*Hh;reg=new Uint8Array(G);
+  for(let r=0;r<Hh;r++)for(let q=0;q<W;q++){const iC=q>=nz&&q<nz+nx,iR=r>=nz&&r<nz+ny;
+    reg[id(r,q)]=iR&&iC?1:iC&&r<nz?2:iC&&r>=nz+ny?3:iR&&q<nz?4:iR&&q>=nz+nx?5:0}
+  bR=new Uint8Array(G);bD=new Uint8Array(G);inl=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
+  kc=new Float64Array(G);vsc=new Float64Array(G);NBj=new Int32Array(G*4);NBw=new Float64Array(G*4);
+  NBx=new Int8Array(G*4);NBy=new Int8Array(G*4);NBn=new Uint8Array(G);snk[id(nz,nz)]=1;
+}
+function refresh(){
+  [2,3,4,5].forEach((k,i)=>wo[k]=on(['wN','wS','wW','wE'][i])?1:0);
+  actv=new Uint8Array(G);cells=[];
+  for(let i=0;i<G;i++)if(reg[i]===1||(reg[i]>1&&wo[reg[i]])){actv[i]=1;cells.push(i)}
+  cornerIdx=[];cells.forEach((i,k)=>{const r=(i/W)|0,q=i%W;if((!act(r,q-1)||!act(r,q+1))&&(!act(r-1,q)||!act(r+1,q)))cornerIdx.push(k)});
+  [['sNW',2,4],['sNE',2,5],['sSW',3,4],['sSE',3,5]].forEach(([k,a,b])=>$(k).disabled=!(wo[a]&&wo[b]));
+  c0=wo[4]?0:nz;c1=wo[5]?W:W-nz;r0=wo[2]?0:nz;r1=wo[3]?Hh:Hh-nz;
+  S=Math.max(5,Math.min(22,Math.floor(Math.min(720/(c1-c0),720/(r1-r0)))));
+  cv.width=(c1-c0)*S;cv.height=(r1-r0)*S;
+  if(!cells.some(i=>snk[i]))snk[id(nz,nz)]=1;
+}
+function params(){
+  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=gv('QT')/1000,rv=gv('RV')/3600;
+  P.ok=H>0&&D>0&&phi>0&&phi<1&&Q>0&&gap>0&&rv>0&&fe>0&&vr>=0&&vr<.9&&jf>0&&jf<=1&&jw>0&&jw<=1;if(!P.ok)return;
+  const eps=1-phi,Tp=Math.pow(H,3)/12*Math.pow(eps,1.5);
+  P.air=document.querySelector('input[name=ft]:checked').value==='air';
+  const Tf=P.air?Math.pow(gap,3)/12:Tp;
+  Object.assign(P,{vr,jf,jw,seed,rv,H,D,phi,eps,gap,Q,Tp,kF:Tf/Tp,vsW:1/(H*eps),vsF:P.air?1/gap:1/(H*eps)});
+}
+function seams(){
+  const o=[],e=(k,a,b)=>on(k)&&wo[a]&&wo[b];
+  for(let h=0;h<nz;h++){
+    if(e('sNE',2,5))o.push([id(nz-1-h,nz+nx-1),1,0,id(nz,nz+nx+h),0,-1]);
+    if(e('sNW',2,4))o.push([id(nz-1-h,nz),-1,0,id(nz,nz-1-h),0,-1]);
+    if(e('sSE',3,5))o.push([id(nz+ny+h,nz+nx-1),1,0,id(nz+ny-1,nz+nx+h),0,1]);
+    if(e('sSW',3,4))o.push([id(nz+ny+h,nz),-1,0,id(nz+ny-1,nz-1-h),0,1]);
+  }
+  return o;
+}
+function build(){
+  NBn.fill(0);
+  for(const i of cells){const hf=1+P.vr*rnd(((i/W/3)|0)*1000+(((i%W)/3)|0));kc[i]=(reg[i]===1?P.kF:1)*hf*hf*hf;vsc[i]=(reg[i]===1?P.vsF:P.vsW)/hf}
+  const add=(i,j,x,y)=>{const o=i*4+NBn[i]++;NBj[o]=j;NBx[o]=x;NBy[o]=y;NBw[o]=2*kc[i]*kc[j]/(kc[i]+kc[j])*(reg[i]===reg[j]?1:reg[i]===1||reg[j]===1?P.jw:P.jf)};
+  for(const i of cells){const r=(i/W)|0,c=i-r*W;
+    if(act(r,c+1)&&!bR[i])add(i,i+1,1,0);
+    if(act(r,c-1)&&!bR[i-1])add(i,i-1,-1,0);
+    if(act(r+1,c)&&!bD[i])add(i,i+W,0,1);
+    if(act(r-1,c)&&!bD[i-W])add(i,i-W,0,-1);}
+  for(const s of seams()){add(s[0],s[3],s[1],s[2]);add(s[3],s[0],s[4],s[5])}
+}
+const cntInl=()=>{let n=0;for(const i of cells)if(inl[i]&&!snk[i])n++;return n};
+function updQ(){const n=cntInl();inQ=n?TOT/n:1}
+function relax(n){
+  let md=0;
+  for(let it=0;it<n;it++){md=0;
+    for(const i of cells){if(snk[i])continue;const nn=NBn[i];if(!nn)continue;const o=i*4;
+      let s=inl[i]*inQ,w=0;for(let k=0;k<nn;k++){const x=NBw[o+k];s+=x*p[NBj[o+k]];w+=x}
+      const d=omega*(s/w-p[i]);p[i]+=d;const a=d<0?-d:d;if(a>md)md=a}}
+  return md;
+}
+function solve(){
+  params();updQ();build();p.fill(0);let t=0;
+  while(t<12000){const md=relax(100);t+=100;let m=0;for(const i of cells)if(p[i]>m)m=p[i];if(md<=1e-7*m&&t>=300)break}
+}
+function lows(){
+  const n=cells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
+  for(let k=0;k<n;k++){const i=cells[k],o=i*4;let x=0,y=0;
+    for(let s=0;s<NBn[i];s++){const f=(p[i]-p[NBj[o+s]])*NBw[o+s]*.5;x+=f*NBx[o+s];y+=f*NBy[o+s]}
+    vx[k]=x;vy[k]=y;sp[k]=Math.hypot(x,y)*vsc[i];cl[k]=P.air&&reg[i]!==1?1:0;bk[cl[k]].push(sp[k])}
+  const med=bk.map(a=>{a.sort((x,y)=>x-y);return a.length?(a[a.length>>1]||1e-12):1});
+  for(let k=0;k<n;k++)nm[k]=sp[k]/med[cl[k]];
+  const v=Array.from(nm).sort((a,b)=>a-b),kk=Math.max(1,Math.ceil(n*.05));
+  const cmin=cornerIdx.length?Math.min(...cornerIdx.map(j=>nm[j])):1;
+  let dead=0;for(const s of nm)if(s<.25)dead++;
+  return{vx,vy,sp,nm,med,cmin,dead,n,low:v.slice(0,kk).reduce((a,b)=>a+b,0)/kk};
+}
+const score=()=>{const L=lows();return -(.45*Math.min(L.cmin,1)+.25*Math.min(L.low,1)+.30*(1-L.dead/L.n))};
+function connected(){
+  const seen=new Uint8Array(G),st=[];let c=0;
+  for(const i of cells)if(snk[i]){seen[i]=1;st.push(i);c++}
+  while(st.length){const i=st.pop();for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(!seen[j]){seen[j]=1;c++;st.push(j)}}}
+  return c===cells.length;
+}
+function topGroups(){
+  const gs=[],f=(n,fn)=>{const a=[];for(let k=0;k<n;k++)a.push(fn(k));gs.push(a)};
+  if(wo[2])f(nx,k=>id(0,nz+k));
+  if(wo[3])f(nx,k=>id(Hh-1,nz+k));
+  if(wo[4])f(ny,k=>id(nz+k,0));
+  if(wo[5])f(ny,k=>id(nz+k,W-1));
+  if(!gs.length){f(nx,k=>id(nz,nz+k));f(nx,k=>id(nz+ny-1,nz+k));f(ny,k=>id(nz+k,nz));f(ny,k=>id(nz+k,nz+nx-1))}
+  return gs;
+}
+function phys(L){
+  const pr=$('pr');params();
+  if(!P.ok){pr.textContent='Fyll i alla fält med giltiga värden.';return}
+  const mu=1.8e-5,rho=1.2,{D,phi,eps,H}=P,unit=P.Q/TOT,a=D*Math.sqrt(Math.PI/(4*phi));
+  const Dh=4*eps*a*a*H/(2*eps*a*a+Math.PI*D*H);
+  let pmax=0;for(const i of cells)pmax=Math.max(pmax,p[i]);
+  const gr=[[],[]];
+  cells.forEach((i,k)=>{const fa=P.air&&reg[i]===1,v=L.sp[k]*unit/cs;gr[fa?1:0].push([v,rho*v*(fa?2*P.gap:Dh)/mu])});
+  const st=(a,j)=>{const x=a.map(e=>e[j]).sort((m,n)=>m-n);return[x.reduce((s,v)=>s+v,0)/x.length,x[Math.min(x.length-1,Math.ceil(.95*x.length)-1)],x[x.length-1]]};
+  const fmt=(t,a)=>{if(!a.length)return'';const v=st(a,0),R=st(a,1);return `${t}: hastighet medel ${fv(v[0])}, P95 ${fv(v[1])}, max ${fv(v[2])}; Reynolds medel ${Math.round(R[0])}, P95 ${Math.round(R[1])}, max ${Math.round(R[2])}. `};
+  pr.textContent=`Modell: golv ${nx}×${ny} celler (${(nx*cs).toFixed(2)}×${(ny*cs).toFixed(2)} m), väggar ${nz} celler höga (${(nz*cs).toFixed(2)} m), ${(cs*100).toFixed(0)} cm per cell. Totalflöde ${(P.Q*3600).toFixed(2)} m³/h = ${(P.Q*3600/(cells.length*cs*cs)).toFixed(3)} m³/h per m² ventilerad yta (golv + påslagna väggar, ${(cells.length*cs*cs).toFixed(1)} m²; riktvärde ${(P.rv*3600).toFixed(2)}). Pelarraster ca ${(a*1000).toFixed(1)} mm, hydraulisk diameter ${(Dh*1000).toFixed(1)} mm. Tryckfall från tilluft till utsug: ca ${(()=>{const d=pmax*unit*mu/P.Tp;return d.toFixed(d<1?3:1)})()} Pa. `+fmt(P.air?'Väggar (plaston)':'Plaston',gr[0])+fmt(`Golv (luftspalt ${(P.gap*100).toFixed(1)} cm)`,gr[1])+`Verklighetsfaktorer: effektiv spalthöjd ${(H*1000).toFixed(1)} mm, slumpvariation ±${(P.vr*100).toFixed(0)} %, genomsläpp golv↔vägg ${(P.jw*100).toFixed(0)} %, i hörnkopplingar ${(P.jf*100).toFixed(0)} %. `+'Reynolds-talet är vägledande.';
+}
+async function optimize(fresh){
+  const m=$('m'),btn=$('opt'),MS=Math.max(1,Math.min(6,parseInt($('MS').value)||2));
+  busy=true;btn.disabled=true;$('start').disabled=true;
+  const grps=topGroups(),PS=0.02,PI=0.01,strips=[];let S0=null;
+  if(cntInl()){solve();S0=lows()}
+  const farthest=()=>{
+    updQ();build();
+    const dist=new Int32Array(G).fill(-1),q=[];
+    for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
+    for(let hd=0;hd<q.length;hd++){const i=q[hd];for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
+    inl.fill(0);
+    for(const gp of grps){
+      const sep=Math.max(1,Math.round(gp.length/2));
+      let a=gp[0];for(const i of gp)if(dist[i]>dist[a])a=i;
+      const pa=gp.indexOf(a);let b=null;
+      for(let k=0;k<gp.length;k++)if(Math.abs(k-pa)>=sep&&(b===null||dist[gp[k]]>dist[b]))b=gp[k];
+      if(!snk[a])inl[a]=1;if(b!==null&&!snk[b])inl[b]=1;
+    }
+  };
+  if(fresh){bR.fill(0);bD.fill(0);farthest()}else if(!cntInl())farthest();
+  solve();
+  const cost=(y=0)=>score()+PS*(strips.length+y)+PI*cntInl();
+  const tryChange=(apply,undo,y=0)=>{
+    const saved=p.slice();apply();updQ();build();
+    let c=Infinity;if(connected()){relax(100);c=cost(y)}
+    undo();updQ();build();p.set(saved);return c;
+  };
+  const settle=()=>{updQ();build();relax(800)};
+  const tick=()=>new Promise(r=>setTimeout(r));
+  const show=async t=>{draw();m.textContent=t;await tick()};
+  const validEdge=(arr,k,i)=>{
+    if(k<0||k>=G)return false;const r=Math.floor(k/W),c=k%W;
+    if(arr===bR)return c===i%W&&act(r,c)&&act(r,c+1);
+    return r===Math.floor(i/W)&&act(r,c)&&act(r+1,c);
+  };
+  const stripFrom=(arr,i,len)=>{const list=[i],st=arr===bR?W:1;let k=i;for(let n=1;n<len;n++){k+=st;if(!validEdge(arr,k,i)||arr[k])break;list.push(k)}return list};
+  const setStrip=(s,v)=>{for(const k of s.list)s.arr[k]=v};
+  const M=Math.max(nx,ny,nz),stp=Math.max(2,Math.round(M/5)),lens=[...new Set([.4,.7,1].map(f=>Math.max(2,Math.round(f*M))))];
+  const candidates=()=>{
+    const out=[];
+    for(const arr of [bD,bR])for(let i=0;i<G;i++){
+      const r=Math.floor(i/W),c=i%W,along=arr===bD?c:r;
+      if(along%stp||!validEdge(arr,i,i)||arr[i])continue;
+      for(const len of lens){const list=stripFrom(arr,i,len);if(list.length===len)out.push({arr,list})}
+    }
+    return out;
+  };
+  const placeBest=async label=>{
+    const cs_=candidates();let best=cost()-1e-4,bs=null;
+    for(let n=0;n<cs_.length;n++){
+      const s=cs_[n],c=tryChange(()=>setStrip(s,1),()=>setStrip(s,0),1);
+      if(c<best){best=c;bs=s}
+      if(n%80===0){m.textContent=`${label} ${Math.round(100*n/cs_.length)} %`;await tick()}
+    }
+    if(!bs)return false;
+    setStrip(bs,1);strips.push(bs);settle();await show(`${label}: ${strips.length} lister`);return true;
+  };
+  const inletPass=async()=>{
+    for(let round=0;round<5;round++){
+      let moved=false;
+      for(const gp of grps){
+        const on_=gp.filter(i=>inl[i]);let best=cost()-1e-4,doit=null;
+        for(const i of gp){
+          if(snk[i])continue;
+          if(inl[i]){
+            if(on_.length>2){const c=tryChange(()=>{inl[i]=0},()=>{inl[i]=1});if(c<best){best=c;doit=()=>{inl[i]=0}}}
+            for(const j of gp)if(!inl[j]&&!snk[j]){
+              const c=tryChange(()=>{inl[i]=0;inl[j]=1},()=>{inl[i]=1;inl[j]=0});
+              if(c<best){best=c;doit=()=>{inl[i]=0;inl[j]=1}}
+            }
+          }else{const c=tryChange(()=>{inl[i]=1},()=>{inl[i]=0});if(c<best){best=c;doit=()=>{inl[i]=1}}}
+        }
+        if(doit){doit();settle();moved=true;await show(`Flyttar tilluft\u2026 ${cntInl()} punkter`)}
+      }
+      if(!moved)break;
+    }
+  };
+  if(!fresh)await inletPass();
+  for(let s=0;s<MS;s++)if(!(await placeBest(`Lister ${s+1}/${MS}`)))break;
+  await inletPass();
+  for(const s of [...strips]){
+    const c0_=cost(),c=tryChange(()=>setStrip(s,0),()=>setStrip(s,1),-1);
+    if(c<=c0_+1e-5){setStrip(s,0);strips.splice(strips.indexOf(s),1);settle()}
+  }
+  solve();const L2=lows();draw();
+  const pct=x=>x==null?'\u2013':Math.round(x*100)+' %';
+  m.textContent+=` | ${cntInl()} tilluftspunkter, ${strips.length} lister (${strips.map(s=>s.list.length).join(', ')} rutor) | Sämsta hörn ${pct(S0&&S0.cmin)} \u2192 ${pct(L2.cmin)} av medianhastigheten | Döda celler ${S0?S0.dead:'\u2013'} \u2192 ${L2.dead}`;
+  busy=false;btn.disabled=false;$('start').disabled=false;
+}
+function eqVent(){
+  // Varje m² yta avger en förorening; den följer luften (uppströms-schema, exakt eftersom flödet alltid går från högre till lägre tryck).
+  // b = föroreningsnivå per avgiven mängd (s/m). Ekvivalent ventilation per m² = 1/b (m³/s per m²).
+  const unit=P.Q/TOT,A=cs*cs,b=new Float64Array(G),qe=new Float64Array(cells.length);
+  for(const i of cells.slice().sort((x,y)=>p[y]-p[x])){
+    let inn=0,out=0,acc=0;const o=i*4;
+    for(let s=0;s<NBn[i];s++){const j=NBj[o+s],f=NBw[o+s]*(p[j]-p[i]);if(f>0){inn+=f;acc+=f*b[j]}else out-=f}
+    b[i]=(A+acc*unit)/Math.max((snk[i]?inn:out)*unit,1e-30);
+  }
+  cells.forEach((i,k)=>{qe[k]=1/Math.max(b[i],1e-30)});
+  return qe;
+}
+function legend(L){
+  const unit=P.Q/TOT;
+  const bar='<span style="display:inline-block;width:140px;height:8px;vertical-align:middle;background:linear-gradient(90deg,hsl(0,90%,40%),hsl(55,90%,40%) 70%,hsl(120,90%,40%) 70%)"></span>';
+  let mx=0;for(let k=0;k<L.sp.length;k++)mx=Math.max(mx,L.sp[k]*unit/cs);
+  $('lg').innerHTML=`Pilfärg = hur väl varje cell ventileras. Modellen låter varje m² yta avge t.ex. fukt eller radon som följer med luften, och jämför nivån i cellen med nivån ett jämnt fördelat flöde på riktvärdet ${(P.rv*3600).toFixed(2)} m³/h per m² skulle ge: ${bar} <b style="color:hsl(120,90%,40%)">grön</b> = vid eller bättre än riktvärdet. Under riktvärdet är det aldrig grönt: <b style="color:hsl(55,90%,40%)">gul</b> = strax under, orange = tydligt under, <b style="color:hsl(0,90%,40%)">röd</b> = mycket sämre.<div>Högsta hastighet i modellen: ${fv(mx)}</div>`;
+}
+function shares(){
+  const el=$('fl');if(!cntInl()){el.textContent='';return}
+  const nmz=['','Golv','Norr','Söder','Väster','Öster'],z=()=>[0,0,0,0,0,0],A=z(),K=z(),IN=z(),OUT=z();
+  for(const i of cells){const r=reg[i],o=i*4;
+    if(snk[i])for(let s=0;s<NBn[i];s++)K[r]+=NBw[o+s]*p[NBj[o+s]];
+    else if(inl[i])A[r]+=inQ;
+    if(r===1)for(let s=0;s<NBn[i];s++){const j=NBj[o+s];if(reg[j]>1){const f=NBw[o+s]*(p[i]-p[j]);if(f>0)IN[reg[j]]+=f;else OUT[reg[j]]-=f}}}
+  const pc=x=>(x/TOT*100).toFixed(0)+' %';
+  el.innerHTML='<b>Flödesfördelning (% av totalflödet):</b><br>'+[1,2,3,4,5].filter(r=>r===1||wo[r]).map(r=>`${nmz[r]}: tilluft ${pc(A[r])}, utsug ${pc(K[r])}`+(r>1?`, flöde golv\u2192vägg ${pc(IN[r])}, vägg\u2192golv ${pc(OUT[r])}`:'')).join('<br>')+'<br><span style="color:var(--mut)">Golv\u2192vägg / vägg\u2192golv = luft som passerar kanten mellan golv och vägg. Är den hög har väggen mycket flöde.</span>';
+}
+let pv=null;
+function draw(){
+  const css=getComputedStyle(document.documentElement),line=css.getPropertyValue('--line').trim()||'#111',grid=css.getPropertyValue('--grid').trim(),mut=css.getPropertyValue('--mut').trim();
+  g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.translate(-c0*S,-r0*S);
+  const L=lows(),n=cells.length,has=cntInl()>0,ref=Array.from(L.nm).sort((a,b)=>a-b)[Math.floor(n*.9)]||1;
+  const rc=i=>[(i/W)|0,i%W];
+  g.fillStyle='rgba(120,120,120,.12)';g.strokeStyle=grid;g.lineWidth=.5;
+  for(const i of cells){const [r,c]=rc(i);g.fillRect(c*S,r*S,S,S);g.strokeRect(c*S,r*S,S,S)}
+  const QE=eqVent();
+  if(has)cells.forEach((i,k)=>{
+    const [r,c]=rc(i),s=L.nm[k],vx=L.vx[k],vy=L.vy[k],mg=Math.hypot(vx,vy);
+    if(s<.25){g.fillStyle='rgba(255,120,0,.45)';g.fillRect(c*S,r*S,S,S);g.strokeStyle='#c50';g.lineWidth=1.5;g.beginPath();g.moveTo(c*S+4,r*S+4);g.lineTo((c+1)*S-4,(r+1)*S-4);g.moveTo((c+1)*S-4,r*S+4);g.lineTo(c*S+4,(r+1)*S-4);g.stroke();return}
+    if(mg<1e-12)return;
+    const t=Math.min(QE[k]/P.rv,1),Ln=(.45+.55*t)*S*.9,ux=vx/mg,uy=vy/mg,cx=c*S+S/2,cy=r*S+S/2;
+    const x0=cx-ux*Ln/2,y0=cy-uy*Ln/2,x1=cx+ux*Ln/2,y1=cy+uy*Ln/2;
+    g.strokeStyle=`hsl(${t>=1?120:t*55},90%,40%)`;g.fillStyle=g.strokeStyle;g.lineWidth=2;
+    g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
+    const h=Math.max(3.5,Math.min(5,Ln*.4));
+    g.beginPath();g.moveTo(x1,y1);g.lineTo(x1-ux*h-uy*h*.6,y1-uy*h+ux*h*.6);g.lineTo(x1-ux*h+uy*h*.6,y1-uy*h-ux*h*.6);g.fill();
+  });
+  g.strokeStyle=line;g.lineWidth=3;g.lineCap='round';
+  for(const i of cells){const [r,c]=rc(i);
+    if(bR[i]&&act(r,c+1)){g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
+    if(bD[i]&&act(r+1,c)){g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
+  }
+  const mid=(i,dx,dy)=>{const [r,c]=rc(i);return[(c+.5+dx*.5)*S,(r+.5+dy*.5)*S]};
+  const sm=seams();
+  g.strokeStyle='rgba(0,150,170,.35)';g.lineWidth=1;
+  for(const s of sm){const a=mid(s[0],s[1],s[2]),b=mid(s[3],s[4],s[5]);g.beginPath();g.moveTo(a[0],a[1]);g.lineTo(b[0],b[1]);g.stroke()}
+  g.strokeStyle='#0aa';g.lineWidth=3;
+  for(const [i,dx,dy] of sm.flatMap(s=>[[s[0],s[1],s[2]],[s[3],s[4],s[5]]])){
+    const [r,c]=rc(i),m=mid(i,dx,dy);g.beginPath();
+    if(dx){g.moveTo(m[0],r*S);g.lineTo(m[0],(r+1)*S)}else{g.moveTo(c*S,m[1]);g.lineTo((c+1)*S,m[1])}
+    g.stroke();
+  }
+  g.fillStyle=mut;g.font='11px system-ui';g.textBaseline='top';
+  const lab=[[1,'Golv',nz,nz],[2,'Norr',0,nz],[3,'Söder',nz+ny,nz],[4,'Väster',nz,0],[5,'Öster',nz,nz+nx]];
+  for(const [k,t,r,c] of lab)if(k===1||wo[k])g.fillText(t,c*S+3,r*S+3);
+  if(pv){g.strokeStyle='#e80';g.lineWidth=4;g.setLineDash([6,4]);g.beginPath();g.moveTo(pv[0][0]*S,pv[0][1]*S);g.lineTo(pv[1][0]*S,pv[1][1]*S);g.stroke();g.setLineDash([])}
+  g.lineWidth=2;g.strokeStyle='#2a7';g.fillStyle='rgba(40,170,110,.35)';
+  for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
+  g.strokeStyle='#d33';g.fillStyle='rgba(220,50,50,.35)';
+  let ns=0;for(const i of cells)if(snk[i]){ns++;const [r,c]=rc(i);g.fillRect(c*S+1,r*S+1,S-2,S-2);g.strokeRect(c*S+1,r*S+1,S-2,S-2)}
+  let ov=0;for(let k=0;k<n;k++)if(QE[k]>=P.rv)ov++;
+  const qs=Array.from(QE).sort((a,b)=>a-b),worst=qs[Math.floor(n*.05)]/P.rv;
+  phys(L);legend(L);shares();
+  $('m').textContent=has?`Celler som ventileras minst lika bra som riktvärdet: ${(ov/n*100).toFixed(0)} % | Sämsta 5 % av cellerna får ${(worst*100).toFixed(0)} % av riktvärdet | Täckning (≥25 % av medianhastigheten): ${((n-L.dead)/n*100).toFixed(0)} % | ${ns} utsug`:`Ingen tilluft satt. Klicka eller dra på cellerna. (${ns} utsug)`;
+}
+const gp=e=>{const b=cv.getBoundingClientRect(),k=cv.width/b.width;return[(e.clientX-b.left)*k/S+c0,(e.clientY-b.top)*k/S+r0]};
+const vertexAt=e=>{const [x,y]=gp(e);return[Math.max(0,Math.min(W,Math.round(x))),Math.max(0,Math.min(Hh,Math.round(y)))]};
+function lineEdges(a,b){
+  const list=[];
+  if(Math.abs(b[0]-a[0])>=Math.abs(b[1]-a[1])){
+    const y=a[1],x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]);
+    for(let c=x0;c<x1;c++)if(act(y-1,c)&&act(y,c))list.push([bD,id(y-1,c)]);
+    return{list,end:[b[0],y]};
+  }
+  const x=a[0],y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);
+  for(let r=y0;r<y1;r++)if(act(r,x-1)&&act(r,x))list.push([bR,id(r,x-1)]);
+  return{list,end:[x,b[1]]};
+}
+function cellAt(e){const [x,y]=gp(e),c=Math.floor(x),r=Math.floor(y);return act(r,c)?id(r,c):-1}
+let down=false,val=1,last=null,vstart=null,vcur=null;
+const mode=()=>document.querySelector('input[name=md]:checked').value;
+function paint(e){const i=cellAt(e);if(i<0||i===last)return;last=i;if(snk[i])return;inl[i]=val;solve();draw()}
+cv.addEventListener('pointerdown',e=>{if(busy)return;down=true;last=null;const m=mode();
+  if(m==='lister'){vstart=vertexAt(e);vcur=vstart;pv=null}
+  else if(m==='tilluft'){const i=cellAt(e);val=i>=0&&inl[i]?0:1;paint(e)}
+  else{const i=cellAt(e);if(i>=0){
+    if(snk[i]){let n=0;for(const j of cells)n+=snk[j];if(n>1)snk[i]=0}else{snk[i]=1;inl[i]=0}
+    solve();draw()}}});
+cv.addEventListener('pointermove',e=>{if(!down)return;const m=mode();if(m==='lister'&&vstart){vcur=vertexAt(e);pv=[vstart,lineEdges(vstart,vcur).end];draw()}else if(m==='tilluft')paint(e)});
+addEventListener('pointerup',()=>{
+  down=false;
+  if(vstart){
+    const r=lineEdges(vstart,vcur);vstart=null;pv=null;
+    if(r.list.length){const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list)A[i]=v;solve()}
+    draw();
+  }
+});
+const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
+$('clri').onclick=()=>{inl.fill(0);redo()};
+$('clr').onclick=()=>{bR.fill(0);bD.fill(0);redo()};
+$('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
+$('opt').onclick=()=>optimize(false);$('start').onclick=()=>optimize(true);
+for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
+for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
+for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
+$('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
+$('setq').onclick=()=>{if(busy)return;$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);redo()};
+$('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
+document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
+init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();
+</script></body></html>
