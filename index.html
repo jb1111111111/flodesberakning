@@ -220,7 +220,7 @@ function phys(L){
 }
 async function optimize(fresh,doInlets=true,doLists=true){
   const m=$('m'),btn=$('opt'),MS=Math.max(1,Math.min(6,parseInt($('MS').value)||2));
-  busy=true;btn.disabled=true;$('start').disabled=true;
+  if(busy)return;busy=true;btn.disabled=true;$('start').disabled=true;$('optlists').disabled=true;$('optflow').disabled=true;
   const grps=topGroups(),PS=0.02,PI=0.01,strips=[];let S0=null;
   if(cntInl()){solve();S0=lows()}
   const farthest=()=>{
@@ -306,7 +306,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
   solve();const L2=lows();draw();
   const pct=x=>x==null?'\u2013':Math.round(x*100)+' %';
   m.textContent+=` | ${cntInl()} tilluftspunkter, ${strips.length} lister (${strips.map(s=>s.list.length).join(', ')} rutor) | Sämsta hörn ${pct(S0&&S0.cmin)} \u2192 ${pct(L2.cmin)} av medianhastigheten | Döda celler ${S0?S0.dead:'\u2013'} \u2192 ${L2.dead}`;
-  busy=false;btn.disabled=false;$('start').disabled=false;
+  busy=false;btn.disabled=false;$('start').disabled=false;$('optlists').disabled=false;$('optflow').disabled=false;
 }
 async function optimizeFlow(){
   const btn=$('optflow'),m=$('m');
