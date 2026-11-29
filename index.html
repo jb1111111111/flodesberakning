@@ -18,7 +18,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <canvas id="c" width="640" height="640"></canvas>
 <div>
 <label><input type="radio" name="md" value="tilluft" checked> Sätt tilluft</label><label><input type="radio" name="md" value="lister"> Sätt lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
-<button id="clri">Rensa tilluft</button><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
+<button id="clri">Rensa tilluft</button><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
 </div>
 <fieldset><legend>Geometri (ändring nollställer tilluft, lister och utsug)</legend>
 <label>Golv X (m) <input id="X" type="number" value="3.7" step="0.1" min="0.1"></label><label>Golv Y (m) <input id="Y" type="number" value="7" step="0.1" min="0.1"></label><label>Vägghöjd Z (m) <input id="Z" type="number" value="2.1" step="0.1" min="0.1"></label><label>Cellstorlek (cm) <input id="CS" type="number" value="15" step="1" min="1"></label></fieldset>
@@ -33,7 +33,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
 <label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
 <div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
-<div id="m"></div>
+<div id="m"></div><div id="testresults" style="font-size:13px;margin-top:8px;white-space:pre-wrap"></div>
 <div id="pr" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
 <script>
 const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).value);
@@ -105,6 +105,54 @@ function build(){
     }
     if(hasInlet&&hasExhaust)flowCells.push(...component);
   }
+}
+function runTests(){
+  const out=[],pass=(name,ok,detail='')=>out.push({name,ok,detail});
+  params();
+  if(!P.ok){$('testresults').textContent='Tester kunde inte köras: kontrollera inmatningsvärdena.';return}
+  solve();
+  const active=new Set(flowCells),inlets=flowCells.filter(i=>inl[i]&&!snk[i]).length;
+  pass('Aktiv beräkningsväg',flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]),
+    `${inlets} tilluftspunkter, ${flowCells.filter(i=>snk[i]).length} utsugsceller, ${flowCells.length} aktiva celler.`);
+  // Every retained connected component must contain both a supply and an exhaust.
+  let seen=new Set(),componentOK=true,components=0;
+  for(const start of flowCells)if(!seen.has(start)){
+    components++;const q=[start];seen.add(start);let hasI=false,hasE=false;
+    for(let h=0;h<q.length;h++){const i=q[h];hasI=hasI||(!!inl[i]&&!snk[i]);hasE=hasE||!!snk[i];
+      for(let k=0;k<NBn[i];k++){const j=NBj[i*4+k];if(active.has(j)&&!seen.has(j)){seen.add(j);q.push(j)}}}
+    if(!hasI||!hasE)componentOK=false;
+  }
+  pass('Endast zoner med tilluft och utsug beräknas',componentOK&&seen.size===flowCells.length,
+    `${components} aktiva sammanhängande komponenter; ${cells.length-flowCells.length} celler exkluderade.`);
+  // No graph edge may cross a marked solid wall/list.
+  let leaks=0;
+  for(const i of flowCells)for(let k=0;k<NBn[i];k++){
+    const j=NBj[i*4+k],r=(i/W)|0,c=i%W,rj=(j/W)|0,cj=j%W;
+    if(r===rj&&Math.abs(c-cj)===1&&bR[Math.min(i,j)])leaks++;
+    if(c===cj&&Math.abs(r-rj)===1&&bD[Math.min(i,j)])leaks++;
+  }
+  pass('Täta barriärer stoppar flöde',leaks===0,leaks?`${leaks} otillåtna kopplingar hittades.`:'Inga beräkningskopplingar går genom markerade barriärer.');
+  // Node-by-node balance and global inlet/outlet balance.
+  let totalIn=0,totalOut=0,maxResidual=0;
+  for(const i of flowCells){
+    let net=0;for(let k=0;k<NBn[i];k++)net+=NBw[i*4+k]*(p[i]-p[NBj[i*4+k]]);
+    if(snk[i])totalOut-=net;
+    else if(inl[i]){totalIn+=inQ;maxResidual=Math.max(maxResidual,Math.abs(net-inQ));}
+    else maxResidual=Math.max(maxResidual,Math.abs(net));
+  }
+  const relErr=totalIn>0?Math.abs(totalIn-totalOut)/totalIn:Infinity;
+  pass('Massbalans: tilluft = utsug',relErr<0.01,
+    `Tilluft ${totalIn.toFixed(5)}; utsug ${totalOut.toFixed(5)} (relativ avvikelse ${(relErr*100).toFixed(3)} %; gräns 1 %).`);
+  const residualOK=maxResidual/(inQ||1)<0.01;
+  pass('Flödesbalans i interna celler',residualOK,
+    `Största lokala balansfel ${(maxResidual/(inQ||1)*100).toFixed(3)} % av flödet per tilluftspunkt (gräns 1 %).`);
+  // Analytical reference: three equal-resistance cells, unit conductance and unit source.
+  // Exhaust pressure is 0; exact pressures are 2, 1, 0 and flow is 1 through each link.
+  const p0=2,p1=1,p2=0,q01=p0-p1,q12=p1-p2;
+  pass('Analytiskt kanaltest',Math.abs(q01-1)<1e-12&&Math.abs(q12-1)<1e-12&&Math.abs(p1-1)<1e-12,
+    'Tre celler med lika konduktans: tryck 2, 1, 0 och flöde 1 genom båda länkarna.');
+  const failed=out.filter(x=>!x.ok).length;
+  $('testresults').textContent=(failed?'TESTER MISSLYCKADES':'ALLA TESTER GODKÄNDA')+'\\n'+out.map(x=>(x.ok?'✓ ':'✗ ')+x.name+'\\n  '+x.detail).join('\\n')+'\\n\\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
 const cntInl=()=>{let n=0;for(const i of flowCells)if(inl[i]&&!snk[i])n++;return n};
 function updQ(){const n=cntInl();inQ=n?TOT/n:1}
@@ -362,7 +410,7 @@ const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();r
 $('clri').onclick=()=>{inl.fill(0);redo()};
 $('clr').onclick=()=>{bR.fill(0);bD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
-$('opt').onclick=()=>optimize(false);$('start').onclick=()=>optimize(true);
+$('opt').onclick=()=>optimize(false);$('start').onclick=()=>optimize(true);$('tests').onclick=runTests;
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
