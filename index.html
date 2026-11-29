@@ -686,7 +686,8 @@ function scheduleSave(){
 function restoreProject(data){
  if(!data||data.version!==1||!data.rooms||!data.rooms[1])throw new Error('Backupfilen har fel format eller saknar rum 1.');
  restoringProject=true;
- roomSnapshots[1]=data.rooms[1];roomSnapshots[2]=data.rooms[2];
+ const normalize=snap=>{if(!snap)return null;const arrays={...(snap.arrays||{})};for(const k of ['inl','snk','bR','bD','autoBR','autoBD'])if(arrays[k]&&!Array.isArray(arrays[k]))arrays[k]=Object.keys(arrays[k]).sort((a,b)=>Number(a)-Number(b)).map(key=>arrays[k][key]);return{...snap,arrays}};
+ roomSnapshots[1]=normalize(data.rooms[1]);roomSnapshots[2]=normalize(data.rooms[2]);
  if(data.shared)for(const id_ of sharedFieldIds)if(data.shared[id_]!==undefined)$(id_).value=data.shared[id_];
  const which=data.activeRoom==='2'?'2':'1';
  $('roomPicker').value=which;
@@ -721,7 +722,7 @@ function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
- const arrays={inl:inl.slice(),snk:snk.slice(),bR:bR.slice(),bD:bD.slice(),autoBR:autoBR.slice(),autoBD:autoBD.slice()};
+ const arrays={inl:Array.from(inl),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD)};
  let dpPa=0;
  // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
  const referenceQ=Number(fields.QT)/1000;
