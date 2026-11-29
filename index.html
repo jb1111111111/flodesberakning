@@ -40,7 +40,7 @@ const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).v
 const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
 let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,busy=false;
-let reg,actv,cells=[],cornerIdx=[],bR,bD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
+let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
 const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
 const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
 const act=(r,c)=>r>=0&&c>=0&&r<Hh&&c<W&&actv[r*W+c]===1;
@@ -61,7 +61,7 @@ function refresh(){
   [2,3,4,5].forEach((k,i)=>wo[k]=on(['wN','wS','wW','wE'][i])?1:0);
   actv=new Uint8Array(G);cells=[];
   for(let i=0;i<G;i++)if(reg[i]===1||(reg[i]>1&&wo[reg[i]])){actv[i]=1;cells.push(i)}
-  cornerIdx=[];cells.forEach((i,k)=>{const r=(i/W)|0,q=i%W;if((!act(r,q-1)||!act(r,q+1))&&(!act(r-1,q)||!act(r+1,q)))cornerIdx.push(k)});
+  cornerIdx=[];cells.forEach(i=>{const r=(i/W)|0,q=i%W;if((!act(r,q-1)||!act(r,q+1))&&(!act(r-1,q)||!act(r+1,q)))cornerIdx.push(i)});
   [['sNW',2,4],['sNE',2,5],['sSW',3,4],['sSE',3,5]].forEach(([k,a,b])=>$(k).disabled=!(wo[a]&&wo[b]));
   c0=wo[4]?0:nz;c1=wo[5]?W:W-nz;r0=wo[2]?0:nz;r1=wo[3]?Hh:Hh-nz;
   S=Math.max(5,Math.min(22,Math.floor(Math.min(720/(c1-c0),720/(r1-r0)))));
@@ -96,39 +96,43 @@ function build(){
     if(act(r+1,c)&&!bD[i])add(i,i+W,0,1);
     if(act(r-1,c)&&!bD[i-W])add(i,i-W,0,-1);}
   for(const s of seams()){add(s[0],s[3],s[1],s[2]);add(s[3],s[0],s[4],s[5])}
+  const seen=new Uint8Array(G),queue=[];flowCells=[];
+  for(const i of cells)if(snk[i]){seen[i]=1;queue.push(i)}
+  for(let h=0;h<queue.length;h++){const i=queue[h];for(let k=0;k<NBn[i];k++){const j=NBj[i*4+k];if(!seen[j]){seen[j]=1;queue.push(j)}}}
+  flowCells=queue;
 }
-const cntInl=()=>{let n=0;for(const i of cells)if(inl[i]&&!snk[i])n++;return n};
+const cntInl=()=>{let n=0;for(const i of flowCells)if(inl[i]&&!snk[i])n++;return n};
 function updQ(){const n=cntInl();inQ=n?TOT/n:1}
 function relax(n){
   let md=0;
   for(let it=0;it<n;it++){md=0;
-    for(const i of cells){if(snk[i])continue;const nn=NBn[i];if(!nn)continue;const o=i*4;
+    for(const i of flowCells){if(snk[i])continue;const nn=NBn[i];if(!nn)continue;const o=i*4;
       let s=inl[i]*inQ,w=0;for(let k=0;k<nn;k++){const x=NBw[o+k];s+=x*p[NBj[o+k]];w+=x}
       const d=omega*(s/w-p[i]);p[i]+=d;const a=d<0?-d:d;if(a>md)md=a}}
   return md;
 }
 function solve(){
-  params();updQ();build();p.fill(0);let t=0;
-  while(t<12000){const md=relax(100);t+=100;let m=0;for(const i of cells)if(p[i]>m)m=p[i];if(md<=1e-7*m&&t>=300)break}
+  params();build();updQ();p.fill(0);let t=0;
+  while(t<12000){const md=relax(100);t+=100;let m=0;for(const i of flowCells)if(p[i]>m)m=p[i];if(md<=1e-7*m&&t>=300)break}
 }
 function lows(){
-  const n=cells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
-  for(let k=0;k<n;k++){const i=cells[k],o=i*4;let x=0,y=0;
+  const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
+  for(let k=0;k<n;k++){const i=flowCells[k],o=i*4;let x=0,y=0;
     for(let s=0;s<NBn[i];s++){const f=(p[i]-p[NBj[o+s]])*NBw[o+s]*.5;x+=f*NBx[o+s];y+=f*NBy[o+s]}
     vx[k]=x;vy[k]=y;sp[k]=Math.hypot(x,y)*vsc[i];cl[k]=P.air&&reg[i]!==1?1:0;bk[cl[k]].push(sp[k])}
   const med=bk.map(a=>{a.sort((x,y)=>x-y);return a.length?(a[a.length>>1]||1e-12):1});
   for(let k=0;k<n;k++)nm[k]=sp[k]/med[cl[k]];
   const v=Array.from(nm).sort((a,b)=>a-b),kk=Math.max(1,Math.ceil(n*.05));
-  const cmin=cornerIdx.length?Math.min(...cornerIdx.map(j=>nm[j])):1;
+  const cmin=cornerIdx.some(i=>flowCells.includes(i))?Math.min(...cornerIdx.filter(i=>flowCells.includes(i)).map(i=>nm[flowCells.indexOf(i)])):1;
   let dead=0;for(const s of nm)if(s<.25)dead++;
-  return{vx,vy,sp,nm,med,cmin,dead,n,low:v.slice(0,kk).reduce((a,b)=>a+b,0)/kk};
+  return{cells:flowCells.slice(),vx,vy,sp,nm,med,cmin,dead,n,low:v.slice(0,kk).reduce((a,b)=>a+b,0)/kk};
 }
 const score=()=>{const L=lows();return -(.45*Math.min(L.cmin,1)+.25*Math.min(L.low,1)+.30*(1-L.dead/L.n))};
 function connected(){
   const seen=new Uint8Array(G),st=[];let c=0;
   for(const i of cells)if(snk[i]){seen[i]=1;st.push(i);c++}
   while(st.length){const i=st.pop();for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(!seen[j]){seen[j]=1;c++;st.push(j)}}}
-  return c===cells.length;
+  return flowCells.length>0;
 }
 function topGroups(){
   const gs=[],f=(n,fn)=>{const a=[];for(let k=0;k<n;k++)a.push(fn(k));gs.push(a)};
@@ -144,12 +148,12 @@ function phys(L){
   if(!P.ok){pr.textContent='Fyll i alla fält med giltiga värden.';return}
   const mu=1.8e-5,rho=1.2,{D,phi,eps,H}=P,unit=P.Q/TOT,a=D*Math.sqrt(Math.PI/(4*phi));
   const Dh=4*eps*a*a*H/(2*eps*a*a+Math.PI*D*H);
-  let pmax=0;for(const i of cells)pmax=Math.max(pmax,p[i]);
+  let pmax=0;for(const i of flowCells)pmax=Math.max(pmax,p[i]);
   const gr=[[],[]];
-  cells.forEach((i,k)=>{const fa=P.air&&reg[i]===1,v=L.sp[k]*unit/cs;gr[fa?1:0].push([v,rho*v*(fa?2*P.gap:Dh)/mu])});
+  flowCells.forEach((i,k)=>{const fa=P.air&&reg[i]===1,v=L.sp[k]*unit/cs;gr[fa?1:0].push([v,rho*v*(fa?2*P.gap:Dh)/mu])});
   const st=(a,j)=>{const x=a.map(e=>e[j]).sort((m,n)=>m-n);return[x.reduce((s,v)=>s+v,0)/x.length,x[Math.min(x.length-1,Math.ceil(.95*x.length)-1)],x[x.length-1]]};
   const fmt=(t,a)=>{if(!a.length)return'';const v=st(a,0),R=st(a,1);return `${t}: hastighet medel ${fv(v[0])}, P95 ${fv(v[1])}, max ${fv(v[2])}; Reynolds medel ${Math.round(R[0])}, P95 ${Math.round(R[1])}, max ${Math.round(R[2])}. `};
-  pr.textContent=`Modell: golv ${nx}×${ny} celler (${(nx*cs).toFixed(2)}×${(ny*cs).toFixed(2)} m), väggar ${nz} celler höga (${(nz*cs).toFixed(2)} m), ${(cs*100).toFixed(0)} cm per cell. Totalflöde ${(P.Q*3600).toFixed(2)} m³/h = ${(P.Q*3600/(cells.length*cs*cs)).toFixed(3)} m³/h per m² ventilerad yta (golv + påslagna väggar, ${(cells.length*cs*cs).toFixed(1)} m²; riktvärde ${(P.rv*3600).toFixed(2)}). Pelarraster ca ${(a*1000).toFixed(1)} mm, hydraulisk diameter ${(Dh*1000).toFixed(1)} mm. Tryckfall från tilluft till utsug: ca ${(()=>{const d=pmax*unit*mu/P.Tp;return d.toFixed(d<1?3:1)})()} Pa. `+fmt(P.air?'Väggar (plaston)':'Plaston',gr[0])+fmt(`Golv (luftspalt ${(P.gap*100).toFixed(1)} cm)`,gr[1])+`Verklighetsfaktorer: effektiv spalthöjd ${(H*1000).toFixed(1)} mm, slumpvariation ±${(P.vr*100).toFixed(0)} %, genomsläpp golv↔vägg ${(P.jw*100).toFixed(0)} %, i hörnkopplingar ${(P.jf*100).toFixed(0)} %. `+'Reynolds-talet är vägledande.';
+  pr.textContent=`Modell: golv ${nx}×${ny} celler (${(nx*cs).toFixed(2)}×${(ny*cs).toFixed(2)} m), väggar ${nz} celler höga (${(nz*cs).toFixed(2)} m), ${(cs*100).toFixed(0)} cm per cell. Totalflöde ${(P.Q*3600).toFixed(2)} m³/h = ${(P.Q*3600/(flowCells.length*cs*cs)).toFixed(3)} m³/h per m² ventilerad yta (golv + påslagna väggar, ${(flowCells.length*cs*cs).toFixed(1)} m²; riktvärde ${(P.rv*3600).toFixed(2)}). Pelarraster ca ${(a*1000).toFixed(1)} mm, hydraulisk diameter ${(Dh*1000).toFixed(1)} mm. Tryckfall från tilluft till utsug: ca ${(()=>{const d=pmax*unit*mu/P.Tp;return d.toFixed(d<1?3:1)})()} Pa. `+fmt(P.air?'Väggar (plaston)':'Plaston',gr[0])+fmt(`Golv (luftspalt ${(P.gap*100).toFixed(1)} cm)`,gr[1])+`Verklighetsfaktorer: effektiv spalthöjd ${(H*1000).toFixed(1)} mm, slumpvariation ±${(P.vr*100).toFixed(0)} %, genomsläpp golv↔vägg ${(P.jw*100).toFixed(0)} %, i hörnkopplingar ${(P.jf*100).toFixed(0)} %. `+'Reynolds-talet är vägledande.';
 }
 async function optimize(fresh){
   const m=$('m'),btn=$('opt'),MS=Math.max(1,Math.min(6,parseInt($('MS').value)||2));
@@ -157,16 +161,17 @@ async function optimize(fresh){
   const grps=topGroups(),PS=0.02,PI=0.01,strips=[];let S0=null;
   if(cntInl()){solve();S0=lows()}
   const farthest=()=>{
-    updQ();build();
+    build();updQ();
     const dist=new Int32Array(G).fill(-1),q=[];
-    for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
+    for(const i of flowCells)if(snk[i]){dist[i]=0;q.push(i)}
     for(let hd=0;hd<q.length;hd++){const i=q[hd];for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
     inl.fill(0);
     for(const gp of grps){
       const sep=Math.max(1,Math.round(gp.length/2));
-      let a=gp[0];for(const i of gp)if(dist[i]>dist[a])a=i;
+      const reachable=gp.filter(i=>dist[i]>=0);if(!reachable.length)continue;
+      let a=reachable[0];for(const i of reachable)if(dist[i]>dist[a])a=i;
       const pa=gp.indexOf(a);let b=null;
-      for(let k=0;k<gp.length;k++)if(Math.abs(k-pa)>=sep&&(b===null||dist[gp[k]]>dist[b]))b=gp[k];
+      for(let k=0;k<gp.length;k++)if(Math.abs(k-pa)>=sep&&dist[gp[k]]>=0&&(b===null||dist[gp[k]]>dist[b]))b=gp[k];
       if(!snk[a])inl[a]=1;if(b!==null&&!snk[b])inl[b]=1;
     }
   };
@@ -243,13 +248,13 @@ async function optimize(fresh){
 function eqVent(){
   // Varje m² yta avger en förorening; den följer luften (uppströms-schema, exakt eftersom flödet alltid går från högre till lägre tryck).
   // b = föroreningsnivå per avgiven mängd (s/m). Ekvivalent ventilation per m² = 1/b (m³/s per m²).
-  const unit=P.Q/TOT,A=cs*cs,b=new Float64Array(G),qe=new Float64Array(cells.length);
-  for(const i of cells.slice().sort((x,y)=>p[y]-p[x])){
+  const unit=P.Q/TOT,A=cs*cs,b=new Float64Array(G),qe=new Float64Array(flowCells.length);
+  for(const i of flowCells.slice().sort((x,y)=>p[y]-p[x])){
     let inn=0,out=0,acc=0;const o=i*4;
     for(let s=0;s<NBn[i];s++){const j=NBj[o+s],f=NBw[o+s]*(p[j]-p[i]);if(f>0){inn+=f;acc+=f*b[j]}else out-=f}
     b[i]=(A+acc*unit)/Math.max((snk[i]?inn:out)*unit,1e-30);
   }
-  cells.forEach((i,k)=>{qe[k]=1/Math.max(b[i],1e-30)});
+  flowCells.forEach((i,k)=>{qe[k]=1/Math.max(b[i],1e-30)});
   return qe;
 }
 function legend(L){
@@ -261,7 +266,7 @@ function legend(L){
 function shares(){
   const el=$('fl');if(!cntInl()){el.textContent='';return}
   const nmz=['','Golv','Norr','Söder','Väster','Öster'],z=()=>[0,0,0,0,0,0],A=z(),K=z(),IN=z(),OUT=z();
-  for(const i of cells){const r=reg[i],o=i*4;
+  for(const i of flowCells){const r=reg[i],o=i*4;
     if(snk[i])for(let s=0;s<NBn[i];s++)K[r]+=NBw[o+s]*p[NBj[o+s]];
     else if(inl[i])A[r]+=inQ;
     if(r===1)for(let s=0;s<NBn[i];s++){const j=NBj[o+s];if(reg[j]>1){const f=NBw[o+s]*(p[i]-p[j]);if(f>0)IN[reg[j]]+=f;else OUT[reg[j]]-=f}}}
@@ -272,12 +277,12 @@ let pv=null;
 function draw(){
   const css=getComputedStyle(document.documentElement),line=css.getPropertyValue('--line').trim()||'#111',grid=css.getPropertyValue('--grid').trim(),mut=css.getPropertyValue('--mut').trim();
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.translate(-c0*S,-r0*S);
-  const L=lows(),n=cells.length,has=cntInl()>0,ref=Array.from(L.nm).sort((a,b)=>a-b)[Math.floor(n*.9)]||1;
+  const L=lows(),n=L.n,has=cntInl()>0,ref=Array.from(L.nm).sort((a,b)=>a-b)[Math.floor(n*.9)]||1;
   const rc=i=>[(i/W)|0,i%W];
   g.fillStyle='rgba(120,120,120,.12)';g.strokeStyle=grid;g.lineWidth=.5;
   for(const i of cells){const [r,c]=rc(i);g.fillRect(c*S,r*S,S,S);g.strokeRect(c*S,r*S,S,S)}
   const QE=eqVent();
-  if(has)cells.forEach((i,k)=>{
+  if(has)L.cells.forEach((i,k)=>{
     const [r,c]=rc(i),s=L.nm[k],vx=L.vx[k],vy=L.vy[k],mg=Math.hypot(vx,vy);
     if(s<.25){g.fillStyle='rgba(255,120,0,.45)';g.fillRect(c*S,r*S,S,S);g.strokeStyle='#c50';g.lineWidth=1.5;g.beginPath();g.moveTo(c*S+4,r*S+4);g.lineTo((c+1)*S-4,(r+1)*S-4);g.moveTo((c+1)*S-4,r*S+4);g.lineTo(c*S+4,(r+1)*S-4);g.stroke();return}
     if(mg<1e-12)return;
@@ -314,7 +319,7 @@ function draw(){
   let ov=0;for(let k=0;k<n;k++)if(QE[k]>=P.rv)ov++;
   const qs=Array.from(QE).sort((a,b)=>a-b),worst=qs[Math.floor(n*.05)]/P.rv;
   phys(L);legend(L);shares();
-  $('m').textContent=has?`Celler som ventileras minst lika bra som riktvärdet: ${(ov/n*100).toFixed(0)} % | Sämsta 5 % av cellerna får ${(worst*100).toFixed(0)} % av riktvärdet | Täckning (≥25 % av medianhastigheten): ${((n-L.dead)/n*100).toFixed(0)} % | ${ns} utsug`:`Ingen tilluft satt. Klicka eller dra på cellerna. (${ns} utsug)`;
+  $('m').textContent=has?`Beräknade celler: ${n} av ${cells.length} (helt avskilda zoner exkluderas: ${cells.length-n}) | Celler som ventileras minst lika bra som riktvärdet: ${(ov/n*100).toFixed(0)} % | Sämsta 5 % av cellerna får ${(worst*100).toFixed(0)} % av riktvärdet | Täckning (≥25 % av medianhastigheten): ${((n-L.dead)/n*100).toFixed(0)} % | ${ns} utsug`:`Ingen tilluft satt. Klicka eller dra på cellerna. (${ns} utsug)`;
 }
 const gp=e=>{const b=cv.getBoundingClientRect(),k=cv.width/b.width;return[(e.clientX-b.left)*k/S+c0,(e.clientY-b.top)*k/S+r0]};
 const vertexAt=e=>{const [x,y]=gp(e);return[Math.max(0,Math.min(W,Math.round(x))),Math.max(0,Math.min(Hh,Math.round(y)))]};
@@ -357,7 +362,7 @@ for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
-$('setq').onclick=()=>{if(busy)return;$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);redo()};
+$('setq').onclick=()=>{if(busy)return;solve();$('QT').value=(gv('RV')*flowCells.length*cs*cs/3.6).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
 document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
 init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();
