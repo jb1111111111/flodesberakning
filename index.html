@@ -711,7 +711,7 @@ $('importProject').addEventListener('change',async e=>{
 });
 window.addEventListener('pagehide',saveProject);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveProject()});
-for(const id_ of [...roomFieldIds,...sharedFieldIds]){const e=$(id_);if(e){e.addEventListener('input',scheduleSave);e.addEventListener('change',scheduleSave)}}
+document.querySelectorAll('input,select').forEach(e=>{e.addEventListener('input',scheduleSave);e.addEventListener('change',scheduleSave)});
 for(const id_ of ['clri','clr','clru','start','opt','optlists','optflow','setq','rnd'])$(id_).addEventListener('click',()=>setTimeout(scheduleSave,500));
 cv.addEventListener('pointerup',()=>setTimeout(scheduleSave,100));
 
