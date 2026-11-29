@@ -122,7 +122,7 @@ function runTests(){
       for(let k=0;k<NBn[i];k++){const j=NBj[i*4+k];if(!seen.has(j)){seen.add(j);q.push(j)}}}
     const shouldBeActive=hasI&&hasE;
     for(const i of q){if(active.has(i)!==shouldBeActive)componentOK=false;}
-    if(shouldBeActive){}else excluded+=q.length;
+    if(!shouldBeActive)excluded+=q.length;
   }
   pass('Endast zoner med tilluft och utsug beräknas',componentOK&&flowCells.length===cells.length-excluded,
     `${components} geometriska komponenter; ${excluded} celler i zoner utan komplett tilluft–utsug-väg exkluderade.`);
@@ -156,7 +156,7 @@ function runTests(){
   pass('Analytiskt kanaltest',Math.abs(testP[0]-2)<1e-9&&Math.abs(testP[1]-1)<1e-9&&Math.abs(q01-1)<1e-9&&Math.abs(q12-1)<1e-9,
     'Iterativ lösning av tre celler med lika konduktans ska ge tryck 2, 1, 0 och flöde 1 genom båda länkarna.');
   const failed=out.filter(x=>!x.ok).length;
-  $('testresults').textContent=(failed?'TESTER MISSLYCKADES':'ALLA TESTER GODKÄNDA')+'\\n'+out.map(x=>(x.ok?'✓ ':'✗ ')+x.name+'\\n  '+x.detail).join('\\n')+'\\n\\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
+  $('testresults').textContent=(failed?'TESTER MISSLYCKADES':'ALLA TESTER GODKÄNDA')+'\n'+out.map(x=>(x.ok?'✓ ':'✗ ')+x.name+'\n  '+x.detail).join('\n')+'\n\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
 const cntInl=()=>{let n=0;for(const i of flowCells)if(inl[i]&&!snk[i])n++;return n};
 function updQ(){const n=cntInl();inQ=n?TOT/n:1}
