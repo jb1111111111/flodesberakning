@@ -368,7 +368,8 @@ function updateFanCapacity(){
   }
 }
 function phys(L){
-  const pr=$('pr');params();
+  const flowOverride=P.Q,keepSharedFlow=applyingSharedFlow;
+  const pr=$('pr');params();if(keepSharedFlow)P.Q=flowOverride;
   if(!P.ok){pr.textContent='Fyll i alla fält med giltiga värden.';return}
   const mu=1.8e-5,rho=1.2,{D,phi,eps,H}=P,unit=P.Q/TOT,a=D*Math.sqrt(Math.PI/(4*phi));
   const Dh=4*eps*a*a*H/(2*eps*a*a+Math.PI*D*H);
