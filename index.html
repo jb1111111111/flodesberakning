@@ -168,7 +168,7 @@ async function optimize(fresh){
   const farthest=()=>{
     build();updQ();
     const dist=new Int32Array(G).fill(-1),q=[];
-    for(const i of flowCells)if(snk[i]){dist[i]=0;q.push(i)}
+    for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
     for(let hd=0;hd<q.length;hd++){const i=q[hd];for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
     inl.fill(0);
     for(const gp of grps){
