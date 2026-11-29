@@ -36,7 +36,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Koppling mellan väggar i hörnen (kräver att båda väggarna är på)</legend>
 <label><input type="checkbox" id="sNW"> Nordväst</label><label><input type="checkbox" id="sNE"> Nordöst</label><label><input type="checkbox" id="sSW"> Sydväst</label><label><input type="checkbox" id="sSE"> Sydöst</label></fieldset>
 <fieldset><legend>Golvtyp</legend>
-<label><input type="radio" name="ft" value="plast" checked> Plaston</label><label><input type="radio" name="ft" value="air"> Luftspalt</label><label>Spalt <input id="GAP" type="range" min="1" max="4" step="0.5" value="2"> <span id="gv">2 cm</span></label></fieldset>
+<label><input type="radio" name="ft" value="plast"> Platonmatta</label><label><input type="radio" name="ft" value="air" checked> Luftspalt</label><label>Spalt <input id="GAP" type="range" min="1" max="4" step="0.5" value="2"> <span id="gv">2 cm</span></label></fieldset>
 <fieldset><legend>Plaston (väggar, och golv om plaston valts) och flöde</legend>
 <label>Spalthöjd (mm) <input id="H" type="number" value="6" step="1" min="1"></label><label>Pelardiameter (mm) <input id="D" type="number" value="10" step="1" min="1"></label><label>Pelare, andel av yta (%) <input id="PHI" type="number" value="50" step="5" min="1" max="90"></label><label>Totalt luftflöde (l/s) <input id="QT" type="number" value="1.08" step="0.1" min="0.001"></label><label>Riktvärde (m³/h per m² yta) <input id="RV" type="number" value="0.15" step="0.01" min="0.001"></label><button id="setq">Sätt flöde efter riktvärde (golv + väggar)</button></fieldset>
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
