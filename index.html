@@ -59,6 +59,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <label>Huvudrör längd (m) <input id="mainLength" type="number" value="5" min="0" step="0.5"></label>
 <label>Rördiameter (mm) <input id="ductDiameter" type="number" value="100" min="50" step="5"></label>
 <div id="sharedSummary" style="font-size:13px;line-height:1.55"></div>
+<div style="margin-top:8px"><button id="suggestDampers" type="button">Föreslå spjällinställning</button><button id="applyDampers" type="button" disabled>Tillämpa förslaget</button><div id="damperProposal" style="font-size:13px;line-height:1.55;margin-top:6px"></div></div>
 <p>Driftpunkten beräknas gemensamt när båda rummen har en aktiv tilluft–utsug-väg. Rummens tryckmotstånd hämtas från respektive rums beräkning; rör- och spjällmotstånd är uppskattade och behöver ersättas med verkliga produktdata när sådana finns.</p>
 </fieldset>
 <div id="m"></div><div id="testresults" style="font-size:13px;margin-top:8px;white-space:pre-wrap"></div>
@@ -713,7 +714,7 @@ $('importProject').addEventListener('change',async e=>{
 window.addEventListener('pagehide',saveProject);
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')saveProject()});
 document.querySelectorAll('input,select').forEach(e=>{e.addEventListener('input',scheduleSave);e.addEventListener('change',scheduleSave)});
-for(const id_ of ['clri','clr','clru','start','opt','optlists','optflow','setq','rnd'])$(id_).addEventListener('click',()=>setTimeout(scheduleSave,500));
+for(const id_ of ['clri','clr','clru','start','opt','optlists','optflow','setq','rnd','applyDampers'])$(id_).addEventListener('click',()=>setTimeout(scheduleSave,500));
 cv.addEventListener('pointerup',()=>setTimeout(scheduleSave,100));
 
 let activeRoom='1',applyingSharedFlow=false;
@@ -750,6 +751,61 @@ function loadRoom(which){
  $('roomInfo').textContent=which==='1'?'Rum 1: 3,7 × 7,0 m, luftspalt':'Rum 2: 3,7 × 5,7 m, Platonmatta';
  updateSharedSummary();
 }
+let damperProposal=null;
+function calculateDamperPoint(open1,open2,a,b){
+ const roomR=snap=>{
+  if(!snap||!(snap.dpPa>0))return null;
+  const q=Number(snap.fields.QT)*3.6;
+  return q>0&&Number.isFinite(q)?snap.dpPa/q:null;
+ };
+ const r1=roomR(a),r2=roomR(b);if(r1===null||r2===null)return null;
+ const diameter=Math.max(50,Number($('ductDiameter').value)||100);
+ const kDuct=(length,opening)=>{
+  const d=diameter/1000,Ld=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
+  const area=Math.PI*d*d/4,zeta=4*(Math.pow(100/o,2)-1),rho=1.2;
+  return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
+ };
+ const k1=kDuct($('branchLength1').value,open1),k2=kDuct($('branchLength2').value,open2);
+ const km=kDuct($('mainLength').value,100);
+ const flow=(pa,R,K)=>pa<=0?0:K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));
+ const flows=pb=>[flow(pb,r1,k1),flow(pb,r2,k2)];
+ const pressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
+ let lo=0,hi=FAN_CURVE[0].p;
+ for(let i=0;i<70;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>pressure(mid))lo=mid;else hi=mid}
+ const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,pFan=pressure(pb);
+ return{open1,open2,q1:q1*3600,q2:q2*3600,qt:qt*3600,pBranch:pb,pFan,ratio:q1/q2};
+}
+function suggestDamperSettings(){
+ const current=captureRoom(),a=activeRoom==='1'?current:roomSnapshots[1],b=activeRoom==='2'?current:roomSnapshots[2];
+ const el=$('damperProposal');
+ if(!a||!b||!(a.dpPa>0)||!(b.dpPa>0)){el.textContent='Öppna och beräkna båda rummen med minst en aktiv tilluft–utsug-väg innan spjällförslag kan tas fram.';return}
+ const target1=Number(a.fields.QT)*3.6,target2=Number(b.fields.QT)*3.6,targetRatio=target1/target2;
+ if(!(targetRatio>0&&Number.isFinite(targetRatio))){el.textContent='Kontrollera rummens inställda referensflöden.';return}
+ let best=null;
+ for(let d1=5;d1<=100;d1+=5)for(let d2=5;d2<=100;d2+=5){
+  const point=calculateDamperPoint(d1,d2,a,b);if(!point||!(point.q1>0&&point.q2>0))continue;
+  const score=Math.abs(Math.log(point.ratio/targetRatio));
+  if(!best||score<best.score-1e-10||(Math.abs(score-best.score)<1e-10&&d1+d2>best.open1+best.open2))best={...point,score};
+ }
+ if(!best){el.textContent='Kunde inte hitta en fungerande fördelning med nuvarande modell och inställningar.';return}
+ const now=calculateDamperPoint(Number($('damper1').value)||100,Number($('damper2').value)||100,a,b);
+ damperProposal=best;$('applyDampers').disabled=false;
+ el.innerHTML='<b>Förslag – inte tillämpat ännu</b><br>'+
+  'Nuvarande spjäll: gren 1 '+$('damper1').value+' %, gren 2 '+$('damper2').value+' %'+(now?' · flöden '+now.q1.toFixed(1)+' / '+now.q2.toFixed(1)+' m³/h':'')+'<br>'+
+  '<b>Föreslaget:</b> gren 1 <b>'+best.open1+' %</b>, gren 2 <b>'+best.open2+' %</b><br>'+
+  'Beräknade flöden: rum 1 '+best.q1.toFixed(1)+' m³/h, rum 2 '+best.q2.toFixed(1)+' m³/h, totalt '+best.qt.toFixed(1)+' m³/h.<br>'+
+  'Beräknat fläkttryck: '+best.pFan.toFixed(1)+' Pa. Fördelningen siktar på rummens inställda referensflödesförhållande ('+target1.toFixed(1)+' : '+target2.toFixed(1)+' m³/h).<br>'+
+  '<span style="color:var(--mut)">Förslaget ändrar bara spjällöppningarna. Det är en preliminär modelloptimering; fläktkurva och spjällmotstånd är uppskattade och rummens lokala ventilation behöver kontrolleras efteråt.</span>';
+}
+function applyDamperSuggestion(){
+ if(!damperProposal)return;
+ $('damper1').value=damperProposal.open1;$('damper2').value=damperProposal.open2;
+ damperProposal=null;$('applyDampers').disabled=true;
+ $('damperProposal').textContent='Förslaget har tillämpats. Kontrollera de nya flödena och rummens ventilationskartor.';
+ updateSharedSummary();scheduleSave();
+}
+$('suggestDampers').addEventListener('click',suggestDamperSettings);
+$('applyDampers').addEventListener('click',applyDamperSuggestion);
 function updateSharedSummary(){
  const a=roomSnapshots[1],b=roomSnapshots[2],cur=captureRoom();
  const read=(snap,fallback)=>snap?snap.fields:fallback;
@@ -768,7 +824,7 @@ $('roomPicker').addEventListener('change',e=>{
  roomSnapshots[activeRoom]=captureRoom();
  loadRoom(e.target.value);
 });
-for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',updateSharedSummary);
+for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',()=>{damperProposal=null;$('applyDampers').disabled=true;updateSharedSummary()});
 
 const savedProject=(()=>{try{const raw=localStorage.getItem(PROJECT_KEY);return raw?JSON.parse(raw):null}catch(e){return null}})();
 if(savedProject&&savedProject.version===1&&savedProject.rooms&&savedProject.rooms[1]){
