@@ -279,59 +279,83 @@ function fanFlowAtPressure(pa){
 function updateFanCapacity(){
   const el=$('fanCapacity'),canvas=$('fanCurve'),ctx=canvas.getContext('2d');
   const current=captureRoom();
-  const a=activeRoom==='1'?(roomSnapshots[1]||current):(roomSnapshots[1]);
-  const b=activeRoom==='2'?(roomSnapshots[2]||current):(roomSnapshots[2]);
-  const pct=v=>Number.isFinite(v)?v.toFixed(1)+' %':'—';
-  const roomK=(snap)=>{
-    if(!snap||!(snap.dpPa>0))return null;
-    const q=Math.max(0,Number(snap.fields.QT)*3.6);
-    if(!(q>0))return null;
-    return snap.dpPa/(q*q);
-  };
-  const kDuct=(length,diameter,opening)=>{
-    const d=diameter/1000,L=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
-    const area=Math.PI*d*d/4;
-    // Förenklad uppskattning: Darcy-friktion f=0,03 och ett antaget spjällmotstånd.
-    const zeta=4*(Math.pow(100/o,2)-1);
-    const rho=1.2, factor=(rho/2)/(3600*3600*area*area);
-    return factor*(0.03*L/d+zeta);
-  };
-  const k1=roomK(a),k2=roomK(b);
-  ctx.clearRect(0,0,canvas.width,canvas.height);
-  if(k1===null||k2===null){
-    el.innerHTML='<b>Gemensam driftpunkt:</b> kan ännu inte beräknas. Båda rummen behöver ha en beräknad tilluft–utsug-väg. Öppna respektive rum och placera tilluft så att rummets tryckmotstånd kan bestämmas.<br><span style="color:var(--mut)">Driftpunkten är gemensam och ska inte följa valt rum. Den här modellen väntar tills båda grenarnas motstånd finns.</span>';
-    return;
-  }
-  const diameter=Math.max(50,Number($('ductDiameter').value)||100);
-  const kb1=k1+kDuct($('branchLength1').value,diameter,$('damper1').value);
-  const kb2=k2+kDuct($('branchLength2').value,diameter,$('damper2').value);
-  const km=kDuct($('mainLength').value,diameter,100);
-  const shut=FAN_CURVE[0].p;
-  const branchFlow=pb=>Math.sqrt(Math.max(0,pb)/kb1)+Math.sqrt(Math.max(0,pb)/kb2);
-  const systemPressure=pb=>pb+km*Math.pow(branchFlow(pb),2);
-  let lo=0,hi=shut;
-  for(let i=0;i<70;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(branchFlow(mid))>systemPressure(mid))lo=mid;else hi=mid}
-  const pBranch=(lo+hi)/2,q1=Math.sqrt(pBranch/kb1),q2=Math.sqrt(pBranch/kb2),qt=q1+q2;
-  const pMain=km*qt*qt,pFan=systemPressure(pBranch),qAvail=fanFlowAtPressure(pFan);
-  const dp1=kb1*q1*q1,dp2=kb2*q2*q2;
-  const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
-  const status=qt>348?'Utanför modellkurvans flödesområde':qt>244?'Över Isolas angivna referensflöde':'Under Isolas angivna referensflöde';
-  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (uppskattad fläktkurva)<br>'+
-    'Rum 1: '+f1.toFixed(2)+' m² · beräknat grenflöde '+q1.toFixed(1)+' m³/h · grenmotstånd '+dp1.toFixed(1)+' Pa<br>'+
-    'Rum 2: '+f2.toFixed(2)+' m² · beräknat grenflöde '+q2.toFixed(1)+' m³/h · grenmotstånd '+dp2.toFixed(1)+' Pa<br>'+
-    'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
-    '<b>Bedömning:</b> '+status+'<br>'+
-    '<span style="color:var(--mut)">Beräknad med rummens senast uppmätta modellmotstånd, Darcy-friktion f=0,03 och ett uppskattat spjällmotstånd. Spjällens verkliga tryckkurvor och Isolas verifierade fläktkurva saknas; driftpunkten är därför preliminär. Flödena är systemberäknade, inte rummens tidigare inställda QT.</span>';
+  const a=activeRoom==='1'?(roomSnapshots[1]||current):roomSnapshots[1];
+  const b=activeRoom==='2'?(roomSnapshots[2]||current):roomSnapshots[2];
   const w=canvas.width,h=canvas.height,L=48,R=12,T=12,B=32,pw=w-L-R,ph=h-T-B;
   const x=q=>L+q/360*pw,y=pa=>T+(380-pa)/380*ph;
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg').trim()||'#222',grid=css.getPropertyValue('--grid').trim()||'#ccc';
+  ctx.clearRect(0,0,w,h);
   ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
   for(let pa=0;pa<=350;pa+=50){ctx.beginPath();ctx.moveTo(L,y(pa));ctx.lineTo(w-R,y(pa));ctx.stroke();ctx.fillText(String(pa),5,y(pa)+3)}
   for(let q=0;q<=350;q+=50){ctx.beginPath();ctx.moveTo(x(q),T);ctx.lineTo(x(q),h-B);ctx.stroke();ctx.fillText(String(q),x(q)-9,h-B+14)}
   ctx.strokeStyle=fg;ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,h-B);ctx.lineTo(w-R,h-B);ctx.stroke();
   ctx.fillText('Tryck (Pa)',L+4,T+9);ctx.fillText('Flöde (m³/h)',w-95,h-5);
-  ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});ctx.stroke();
-  ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(0),y(0));ctx.lineTo(x(Math.min(360,qt*1.2)),y(systemPressure(pBranch)*Math.pow(Math.min(360,qt*1.2)/Math.max(qt,1e-9),2)));ctx.stroke();
+  // Fläktkurvan ritas alltid, även innan båda rumsgrenarna har mätbart motstånd.
+  ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();
+  FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});
+  ctx.stroke();
+  const roomR=snap=>{
+    if(!snap||!(snap.dpPa>0))return null;
+    const q=Number(snap.fields.QT)*3.6;
+    if(!(q>0)||!Number.isFinite(q))return null;
+    // Rummets nätverk är linjärt i denna laminära spaltmodell: Δp = R·Q.
+    return snap.dpPa/q;
+  };
+  const r1=roomR(a),r2=roomR(b);
+  if(r1===null||r2===null){
+    const missing=[r1===null?'rum 1':'',r2===null?'rum 2':''].filter(Boolean).join(' och ');
+    el.innerHTML='<b>Gemensam driftpunkt:</b> väntar på beräknat motstånd i '+missing+'.<br>'+
+      '<span style="color:var(--mut)">Fläktkurvan visas redan nu. Öppna det saknade rummet, placera tilluft så att det finns en aktiv väg till utsuget och låt beräkningen uppdateras.</span>';
+    ctx.fillStyle=fg;ctx.fillText('Fläktkurva – systemkurva saknas ännu',L+8,T+18);
+    return;
+  }
+  const diameter=Math.max(50,Number($('ductDiameter').value)||100);
+  const kDuct=(length,opening)=>{
+    const d=diameter/1000,Ld=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
+    const area=Math.PI*d*d/4,zeta=4*(Math.pow(100/o,2)-1),rho=1.2;
+    return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
+  };
+  const k1=kDuct($('branchLength1').value,$('damper1').value);
+  const k2=kDuct($('branchLength2').value,$('damper2').value);
+  const km=kDuct($('mainLength').value,100);
+  // Invertera Δp = Rrum·Q + Krör·Q² för respektive gren.
+  const flowAtPressure=(pa,Rr,K)=>{
+    if(pa<=0)return 0;
+    if(K<1e-14)return pa/Rr;
+    return 2*pa/(Rr+Math.sqrt(Rr*Rr+4*K*pa));
+  };
+  const branchFlows=pb=>[
+    flowAtPressure(pb,r1,k1),
+    flowAtPressure(pb,r2,k2)
+  ];
+  const systemPressure=pb=>{
+    const qs=branchFlows(pb),qt=qs[0]+qs[1];
+    return pb+km*qt*qt;
+  };
+  const shut=FAN_CURVE[FAN_CURVE.length-1].p;
+  let lo=0,hi=shut;
+  for(let i=0;i<80;i++){
+    const mid=(lo+hi)/2,qs=branchFlows(mid),qt=qs[0]+qs[1];
+    if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid;
+  }
+  const pBranch=(lo+hi)/2,[q1,q2]=branchFlows(pBranch),qt=q1+q2;
+  const pMain=km*qt*qt,pFan=systemPressure(pBranch);
+  const dp1=r1*q1+k1*q1*q1,dp2=r2*q2+k2*q2*q2;
+  const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
+  const status=qt>348?'Utanför modellkurvans flödesområde':qt>244?'Över Isolas angivna referensflöde':'Under Isolas angivna referensflöde';
+  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (uppskattad fläktkurva)<br>'+
+    'Rum 1: '+f1.toFixed(2)+' m² · systemberäknat grenflöde '+q1.toFixed(1)+' m³/h · grenfall '+dp1.toFixed(1)+' Pa<br>'+
+    'Rum 2: '+f2.toFixed(2)+' m² · systemberäknat grenflöde '+q2.toFixed(1)+' m³/h · grenfall '+dp2.toFixed(1)+' Pa<br>'+
+    'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
+    '<b>Bedömning:</b> '+status+'<br>'+
+    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är uppskattad, inte verifierad för Isola. Grenflödena är gemensamt systemberäknade; rummens färg-/pilkartor visar fortfarande respektive rums inställda QT.</span>';
+  // Rita den gemensamma systemkurvan genom att variera trycket i grenfördelningen.
+  ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();
+  for(let i=0;i<=100;i++){
+    const pb=shut*i/100,qs=branchFlows(pb),q=qs[0]+qs[1],ps=systemPressure(pb);
+    if(i===0)ctx.moveTo(x(q),y(ps));else ctx.lineTo(x(q),y(ps));
+  }
+  ctx.stroke();
   ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qt),y(pFan),4,0,Math.PI*2);ctx.fill();
   ctx.fillStyle=fg;ctx.fillText('Gemensam driftpunkt',Math.min(w-115,x(qt)+7),Math.max(T+12,y(pFan)-7));
 }
