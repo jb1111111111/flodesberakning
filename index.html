@@ -148,9 +148,11 @@ function runTests(){
     `Största lokala balansfel ${(maxResidual/(inQ||1)*100).toFixed(3)} % av flödet per tilluftspunkt (gräns 1 %).`);
   // Analytical reference: three equal-resistance cells, unit conductance and unit source.
   // Exhaust pressure is 0; exact pressures are 2, 1, 0 and flow is 1 through each link.
-  const p0=2,p1=1,p2=0,q01=p0-p1,q12=p1-p2;
-  pass('Analytiskt kanaltest',Math.abs(q01-1)<1e-12&&Math.abs(q12-1)<1e-12&&Math.abs(p1-1)<1e-12,
-    'Tre celler med lika konduktans: tryck 2, 1, 0 och flöde 1 genom båda länkarna.');
+  const testP=[0,0,0];
+  for(let it=0;it<200;it++){testP[0]=1+testP[1];testP[1]=(testP[0]+testP[2])/2;testP[2]=0}
+  const q01=testP[0]-testP[1],q12=testP[1]-testP[2];
+  pass('Analytiskt kanaltest',Math.abs(testP[0]-2)<1e-9&&Math.abs(testP[1]-1)<1e-9&&Math.abs(q01-1)<1e-9&&Math.abs(q12-1)<1e-9,
+    'Iterativ lösning av tre celler med lika konduktans ska ge tryck 2, 1, 0 och flöde 1 genom båda länkarna.');
   const failed=out.filter(x=>!x.ok).length;
   $('testresults').textContent=(failed?'TESTER MISSLYCKADES':'ALLA TESTER GODKÄNDA')+'\\n'+out.map(x=>(x.ok?'✓ ':'✗ ')+x.name+'\\n  '+x.detail).join('\\n')+'\\n\\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
