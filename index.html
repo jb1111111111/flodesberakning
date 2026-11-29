@@ -39,6 +39,11 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
 <label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
 <div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
+<fieldset><legend>Fläkt- och zonkapacitet (uppskattad referenskurva)</legend>
+<div id="fanCapacity" style="font-size:13px;line-height:1.55">Kapaciteten visas när en aktiv tilluft–utsug-väg finns.</div>
+<canvas id="fanCurve" width="520" height="210" style="width:100%;max-width:520px;height:auto;margin-top:6px"></canvas>
+<p>Modellkurva baserad på Soler &amp; Palau VENT-100 ECOWATT, anpassad till Isolas referenspunkter 244 m³/h vid 50 Pa och 348 m³/h vid 0 Pa. Detta är en uppskattning, inte en verifierad Isola-kurva. <a href="https://statics.solerpalau.com/media/import/documentation/EN_VENT-ECOWATT.pdf" target="_blank" rel="noopener">Källdokument: S&amp;P VENT ECOWATT</a>.</p>
+</fieldset>
 <div id="m"></div><div id="testresults" style="font-size:13px;margin-top:8px;white-space:pre-wrap"></div>
 <div id="pr" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
 <script>
@@ -226,6 +231,81 @@ function topGroups(){
   if(wo[5])f(ny,k=>id(nz+k,W-1));
   if(!gs.length){f(nx,k=>id(nz,nz+k));f(nx,k=>id(nz+ny-1,nz+k));f(ny,k=>id(nz+k,nz));f(ny,k=>id(nz+k,nz+nx-1))}
   return gs;
+}
+function fanCurvePoints(){
+  const raw=[ [0,295.2],[25,284.4],[50,270],[75,259.2],[100,244.8],
+    [150,219.6],[200,190.8],[250,136.8],[300,75.6],[350,7.2] ];
+  const scaled=raw.map(([pa,q])=>{
+    const v=pa<=50 ? 348+(q-295.2)*(244-348)/(270-295.2) : q*(244/270);
+    return {q:v,p:pa};
+  });
+  const last=scaled[scaled.length-1],prev=scaled[scaled.length-2];
+  const shut=last.p+(last.q/(prev.q-last.q))*(last.p-prev.p);
+  scaled.push({q:0,p:shut});
+  scaled.sort((a,b)=>a.q-b.q);
+  return scaled;
+}
+const FAN_CURVE=fanCurvePoints();
+function fanPressureAtFlow(q){
+  if(q<=0)return FAN_CURVE[0].p;
+  if(q>=348)return 0;
+  for(let i=1;i<FAN_CURVE.length;i++)if(q<=FAN_CURVE[i].q){
+    const a=FAN_CURVE[i-1],b=FAN_CURVE[i],t=(q-a.q)/(b.q-a.q);
+    return a.p+(b.p-a.p)*t;
+  }
+  return 0;
+}
+function fanFlowAtPressure(pa){
+  if(pa>=FAN_CURVE[0].p)return 0;
+  if(pa<=0)return 348;
+  let lo=0,hi=348;
+  for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>pa)lo=mid;else hi=mid}
+  return (lo+hi)/2;
+}
+function updateFanCapacity(){
+  const el=$('fanCapacity'),canvas=$('fanCurve'),ctx=canvas.getContext('2d');
+  if(!P.ok||!flowCells.length||!cntInl()){
+    el.textContent='Ingen aktiv zon att dimensionera ännu. Placera tilluft och säkerställ en öppen väg till utsuget.';
+    ctx.clearRect(0,0,canvas.width,canvas.height);return;
+  }
+  let floorCells=0,pmax=0;
+  for(const i of flowCells){if(reg[i]===1)floorCells++;if(p[i]>pmax)pmax=p[i]}
+  const floorArea=floorCells*cs*cs,totalArea=flowCells.length*cs*cs;
+  const q=P.Q*3600,dp=pmax*(P.Q/TOT)*1.8e-5/P.Tp;
+  const qAvail=fanFlowAtPressure(dp),util=qAvail>0?q/qAvail*100:Infinity;
+  const qOperating=(()=>{let lo=0,hi=348,slope=dp/Math.max(q,1e-9);
+    for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>slope*mid)lo=mid;else hi=mid}
+    return (lo+hi)/2})();
+  const pOperating=fanPressureAtFlow(qOperating);
+  const pct=(v)=>Number.isFinite(v)?v.toFixed(0)+' %':'Över modellkurvan';
+  const areaPct=floorArea;
+  const flowRef=q/244*100,flowMax=q/348*100;
+  let status='Inom modellens uppskattade område';
+  if(floorArea>100)status='Zonen överstiger Isolas riktvärde på cirka 100 m²';
+  if(!Number.isFinite(util)||util>100)status='Beräknat driftfall ligger utanför modellkurvan';
+  else if(util>90&&floorArea<=100)status='Liten uppskattad flödesreserv';
+  el.innerHTML='<b>Aktiv golvyta:</b> '+floorArea.toFixed(1)+' m² / 100 m² riktvärde ('+pct(areaPct)+')<br>'+
+    '<b>Total aktiv yta inklusive väggar:</b> '+totalArea.toFixed(1)+' m²<br>'+
+    '<b>Erforderligt luftflöde:</b> '+q.toFixed(1)+' m³/h ('+pct(flowRef)+' av Isolas referensflöde 244 m³/h; '+pct(flowMax)+' av maxflödet 348 m³/h)<br>'+
+    '<b>Beräknat systemtryck vid detta flöde:</b> '+dp.toFixed(1)+' Pa<br>'+
+    '<b>Modellens flöde vid detta tryck:</b> '+qAvail.toFixed(1)+' m³/h; flödesutnyttjande '+pct(util)+'<br>'+
+    '<b>Uppskattad driftpunkt där fläkt- och systemkurva möts:</b> '+qOperating.toFixed(1)+' m³/h vid '+pOperating.toFixed(1)+' Pa<br>'+
+    '<b>Bedömning:</b> '+status;
+  const w=canvas.width,h=canvas.height,L=48,R=12,T=12,B=32,pw=w-L-R,ph=h-T-B;
+  const x=qv=>L+qv/360*pw,y=pa=>T+(380-pa)/380*ph;
+  const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg').trim()||'#222',grid=css.getPropertyValue('--grid').trim()||'#ccc';
+  ctx.clearRect(0,0,w,h);ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
+  for(let pa=0;pa<=350;pa+=50){ctx.beginPath();ctx.moveTo(L,y(pa));ctx.lineTo(w-R,y(pa));ctx.stroke();ctx.fillText(String(pa),5,y(pa)+3)}
+  for(let qv=0;qv<=350;qv+=50){ctx.beginPath();ctx.moveTo(x(qv),T);ctx.lineTo(x(qv),h-B);ctx.stroke();ctx.fillText(String(qv),x(qv)-9,h-B+14)}
+  ctx.strokeStyle=fg;ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,h-B);ctx.lineTo(w-R,h-B);ctx.stroke();
+  ctx.fillText('Tryck (Pa)',L+4,T+9);ctx.fillText('Flöde (m³/h)',w-95,h-5);
+  ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();
+  FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});ctx.stroke();
+  const sysEnd=Math.min(360,Math.max(q*1.25,1));
+  ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(0),y(0));ctx.lineTo(x(sysEnd),y(dp/Math.max(q,1e-9)*sysEnd));ctx.stroke();
+  ctx.fillStyle='#1677bb';ctx.fillText('Fläktkurva',L+8,T+22);ctx.fillStyle='#d97706';ctx.fillText('Systemkurva',L+90,T+22);
+  ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qOperating),y(pOperating),4,0,Math.PI*2);ctx.fill();
+  ctx.fillText('Driftpunkt',Math.min(w-65,x(qOperating)+7),Math.max(T+10,y(pOperating)-7));
 }
 function phys(L){
   const pr=$('pr');params();
@@ -469,7 +549,7 @@ function draw(){
   let ns=0;for(const i of cells)if(snk[i]){ns++;const [r,c]=rc(i);g.fillRect(c*S+1,r*S+1,S-2,S-2);g.strokeRect(c*S+1,r*S+1,S-2,S-2)}
   let ov=0;for(let k=0;k<n;k++)if(QE[k]>=P.rv)ov++;
   const qs=Array.from(QE).sort((a,b)=>a-b),worst=qs[Math.floor(n*.05)]/P.rv;
-  phys(L);legend(L);shares();
+  phys(L);legend(L);shares();updateFanCapacity();
   $('m').textContent=has?`Beräknade celler: ${n} av ${cells.length} (helt avskilda zoner exkluderas: ${cells.length-n}) | Celler som ventileras minst lika bra som riktvärdet: ${(ov/n*100).toFixed(0)} % | Sämsta 5 % av cellerna får ${(worst*100).toFixed(0)} % av riktvärdet | Täckning (≥25 % av medianhastigheten): ${((n-L.dead)/n*100).toFixed(0)} % | ${ns} utsug`:`Ingen tilluft satt. Klicka eller dra på cellerna. (${ns} utsug)`;
 }
 const gp=e=>{const b=cv.getBoundingClientRect(),k=cv.width/b.width;return[(e.clientX-b.left)*k/S+c0,(e.clientY-b.top)*k/S+r0]};
