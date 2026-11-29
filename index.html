@@ -277,6 +277,7 @@ function fanFlowAtPressure(pa){
   return (lo+hi)/2;
 }
 function updateFanCapacity(){
+  if(applyingSharedFlow)return;
   const el=$('fanCapacity'),canvas=$('fanCurve'),ctx=canvas.getContext('2d');
   const current=captureRoom();
   const a=activeRoom==='1'?current:roomSnapshots[1];
@@ -348,7 +349,7 @@ function updateFanCapacity(){
     'Rum 2: '+f2.toFixed(2)+' m² · systemberäknat grenflöde '+q2.toFixed(1)+' m³/h · grenfall '+dp2.toFixed(1)+' Pa<br>'+
     'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
     '<b>Bedömning:</b> '+status+'<br>'+
-    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är uppskattad, inte verifierad för Isola. Grenflödena är gemensamt systemberäknade; rummens färg-/pilkartor visar fortfarande respektive rums inställda QT.</span>';
+    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är uppskattad, inte verifierad för Isola. Rummens färg- och pilkartor använder nu respektive beräknat grenflöde.</span>';
   // Rita den gemensamma systemkurvan genom att variera trycket i grenfördelningen.
   ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();
   for(let i=0;i<=100;i++){
@@ -358,6 +359,13 @@ function updateFanCapacity(){
   ctx.stroke();
   ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qt),y(pFan),4,0,Math.PI*2);ctx.fill();
   ctx.fillStyle=fg;ctx.fillText('Gemensam driftpunkt',Math.min(w-115,x(qt)+7),Math.max(T+12,y(pFan)-7));
+  // Solverns tryckfält är flödesoberoende; P.Q skalar hastigheter och luftomsättning i rummets karta.
+  const activeQ=(activeRoom==='1'?q1:q2)/3600;
+  if(activeQ>0&&Number.isFinite(activeQ)&&Math.abs(P.Q-activeQ)>Math.max(1e-8,activeQ*1e-5)){
+    P.Q=activeQ;
+    applyingSharedFlow=true;
+    try{draw()}finally{applyingSharedFlow=false}
+  }
 }
 function phys(L){
   const pr=$('pr');params();
@@ -651,7 +659,7 @@ $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
 document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
 
 const roomSnapshots={1:null,2:null};
-let activeRoom='1';
+let activeRoom='1',applyingSharedFlow=false;
 const roomFieldIds=['X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','JF','SEED','MS'];
 function captureRoom(){
  const fields={};
@@ -659,7 +667,9 @@ function captureRoom(){
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
  const arrays={inl:inl.slice(),snk:snk.slice(),bR:bR.slice(),bD:bD.slice(),autoBR:autoBR.slice(),autoBD:autoBD.slice()};
  let dpPa=0;
- if(P.ok&&flowCells.length&&cntInl()){let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];dpPa=pmax*(P.Q/TOT)*1.8e-5/P.Tp}
+ // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
+ const referenceQ=Number(fields.QT)/1000;
+ if(P.ok&&flowCells.length&&cntInl()&&referenceQ>0){let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];dpPa=pmax*(referenceQ/TOT)*1.8e-5/P.Tp}
  return{fields,arrays,dpPa};
 }
 function loadRoom(which){
@@ -676,8 +686,8 @@ function loadRoom(which){
  init();refresh();
  if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,snk,bR,bD,autoBR,autoBD})[k].length===a.length)({inl,snk,bR,bD,autoBR,autoBD})[k].set(a)}}
  if(!snap){inl.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3)}
- params();solve();draw();
  activeRoom=which;
+ params();solve();draw();
  roomSnapshots[which]=captureRoom();
  updateFanCapacity();
  $('roomInfo').textContent=which==='1'?'Rum 1: 3,7 × 7,0 m, luftspalt':'Rum 2: 3,7 × 5,7 m, Platonmatta';
