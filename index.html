@@ -56,7 +56,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <label>Huvudrör längd (m) <input id="mainLength" type="number" value="5" min="0" step="0.5"></label>
 <label>Rördiameter (mm) <input id="ductDiameter" type="number" value="100" min="50" step="5"></label>
 <div id="sharedSummary" style="font-size:13px;line-height:1.55"></div>
-<p>Flödena ovan är rummens separata modellvärden. Spjäll och rör är inlagda som gemensamma systeminställningar; tryckfalls- och fläktarbetspunktskopplingen byggs i nästa beräkningssteg och visas därför inte som färdigberäknad ännu.</p>
+<p>Driftpunkten beräknas gemensamt när båda rummen har en aktiv tilluft–utsug-väg. Rummens tryckmotstånd hämtas från respektive rums beräkning; rör- och spjällmotstånd är uppskattade och behöver ersättas med verkliga produktdata när sådana finns.</p>
 </fieldset>
 <div id="m"></div><div id="testresults" style="font-size:13px;margin-top:8px;white-space:pre-wrap"></div>
 <div id="pr" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
@@ -278,48 +278,62 @@ function fanFlowAtPressure(pa){
 }
 function updateFanCapacity(){
   const el=$('fanCapacity'),canvas=$('fanCurve'),ctx=canvas.getContext('2d');
-  if(!P.ok||!flowCells.length||!cntInl()){
-    el.textContent='Ingen aktiv zon att dimensionera ännu. Placera tilluft och säkerställ en öppen väg till utsuget.';
-    ctx.clearRect(0,0,canvas.width,canvas.height);return;
+  const current=captureRoom();
+  const a=activeRoom==='1'?(roomSnapshots[1]||current):(roomSnapshots[1]);
+  const b=activeRoom==='2'?(roomSnapshots[2]||current):(roomSnapshots[2]);
+  const pct=v=>Number.isFinite(v)?v.toFixed(1)+' %':'—';
+  const roomK=(snap)=>{
+    if(!snap||!(snap.dpPa>0))return null;
+    const q=Math.max(0,Number(snap.fields.QT)*3.6);
+    if(!(q>0))return null;
+    return snap.dpPa/(q*q);
+  };
+  const kDuct=(length,diameter,opening)=>{
+    const d=diameter/1000,L=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
+    const area=Math.PI*d*d/4;
+    // Förenklad uppskattning: Darcy-friktion f=0,03 och ett antaget spjällmotstånd.
+    const zeta=4*(Math.pow(100/o,2)-1);
+    const rho=1.2, factor=(rho/2)/(3600*3600*area*area);
+    return factor*(0.03*L/d+zeta);
+  };
+  const k1=roomK(a),k2=roomK(b);
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  if(k1===null||k2===null){
+    el.innerHTML='<b>Gemensam driftpunkt:</b> kan ännu inte beräknas. Båda rummen behöver ha en beräknad tilluft–utsug-väg. Öppna respektive rum och placera tilluft så att rummets tryckmotstånd kan bestämmas.<br><span style="color:var(--mut)">Driftpunkten är gemensam och ska inte följa valt rum. Den här modellen väntar tills båda grenarnas motstånd finns.</span>';
+    return;
   }
-  let floorCells=0,pmax=0;
-  for(const i of flowCells){if(reg[i]===1)floorCells++;if(p[i]>pmax)pmax=p[i]}
-  const floorArea=floorCells*cs*cs,totalArea=flowCells.length*cs*cs;
-  const q=P.Q*3600,dp=pmax*(P.Q/TOT)*1.8e-5/P.Tp;
-  const qAvail=fanFlowAtPressure(dp),util=qAvail>0?q/qAvail*100:Infinity;
-  const qOperating=(()=>{let lo=0,hi=348,slope=dp/Math.max(q,1e-9);
-    for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>slope*mid)lo=mid;else hi=mid}
-    return (lo+hi)/2})();
-  const pOperating=fanPressureAtFlow(qOperating);
-  const pct=(v)=>Number.isFinite(v)?v.toFixed(0)+' %':'Över modellkurvan';
-  const areaPct=floorArea;
-  const flowRef=q/244*100,flowMax=q/348*100;
-  let status='Inom modellens uppskattade område';
-  if(floorArea>100)status='Zonen överstiger Isolas riktvärde på cirka 100 m²';
-  if(!Number.isFinite(util)||util>100)status='Beräknat driftfall ligger utanför modellkurvan';
-  else if(util>90&&floorArea<=100)status='Liten uppskattad flödesreserv';
-  el.innerHTML='<b>Aktiv golvyta:</b> '+floorArea.toFixed(1)+' m² / 100 m² riktvärde ('+pct(areaPct)+')<br>'+
-    '<b>Total aktiv yta inklusive väggar:</b> '+totalArea.toFixed(1)+' m²<br>'+
-    '<b>Erforderligt luftflöde:</b> '+q.toFixed(1)+' m³/h ('+pct(flowRef)+' av Isolas referensflöde 244 m³/h; '+pct(flowMax)+' av maxflödet 348 m³/h)<br>'+
-    '<b>Beräknat systemtryck vid detta flöde:</b> '+dp.toFixed(1)+' Pa<br>'+
-    '<b>Modellens flöde vid detta tryck:</b> '+qAvail.toFixed(1)+' m³/h; flödesutnyttjande '+pct(util)+'<br>'+
-    '<b>Uppskattad driftpunkt där fläkt- och systemkurva möts:</b> '+qOperating.toFixed(1)+' m³/h vid '+pOperating.toFixed(1)+' Pa<br>'+
-    '<b>Bedömning:</b> '+status;
+  const diameter=Math.max(50,Number($('ductDiameter').value)||100);
+  const kb1=k1+kDuct($('branchLength1').value,diameter,$('damper1').value);
+  const kb2=k2+kDuct($('branchLength2').value,diameter,$('damper2').value);
+  const km=kDuct($('mainLength').value,diameter,100);
+  const shut=FAN_CURVE[0].p;
+  const branchFlow=pb=>Math.sqrt(Math.max(0,pb)/kb1)+Math.sqrt(Math.max(0,pb)/kb2);
+  const systemPressure=pb=>pb+km*Math.pow(branchFlow(pb),2);
+  let lo=0,hi=shut;
+  for(let i=0;i<70;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(branchFlow(mid))>systemPressure(mid))lo=mid;else hi=mid}
+  const pBranch=(lo+hi)/2,q1=Math.sqrt(pBranch/kb1),q2=Math.sqrt(pBranch/kb2),qt=q1+q2;
+  const pMain=km*qt*qt,pFan=systemPressure(pBranch),qAvail=fanFlowAtPressure(pFan);
+  const dp1=kb1*q1*q1,dp2=kb2*q2*q2;
+  const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
+  const status=qt>348?'Utanför modellkurvans flödesområde':qt>244?'Över Isolas angivna referensflöde':'Under Isolas angivna referensflöde';
+  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (uppskattad fläktkurva)<br>'+
+    'Rum 1: '+f1.toFixed(2)+' m² · beräknat grenflöde '+q1.toFixed(1)+' m³/h · grenmotstånd '+dp1.toFixed(1)+' Pa<br>'+
+    'Rum 2: '+f2.toFixed(2)+' m² · beräknat grenflöde '+q2.toFixed(1)+' m³/h · grenmotstånd '+dp2.toFixed(1)+' Pa<br>'+
+    'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
+    '<b>Bedömning:</b> '+status+'<br>'+
+    '<span style="color:var(--mut)">Beräknad med rummens senast uppmätta modellmotstånd, Darcy-friktion f=0,03 och ett uppskattat spjällmotstånd. Spjällens verkliga tryckkurvor och Isolas verifierade fläktkurva saknas; driftpunkten är därför preliminär. Flödena är systemberäknade, inte rummens tidigare inställda QT.</span>';
   const w=canvas.width,h=canvas.height,L=48,R=12,T=12,B=32,pw=w-L-R,ph=h-T-B;
-  const x=qv=>L+qv/360*pw,y=pa=>T+(380-pa)/380*ph;
+  const x=q=>L+q/360*pw,y=pa=>T+(380-pa)/380*ph;
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg').trim()||'#222',grid=css.getPropertyValue('--grid').trim()||'#ccc';
-  ctx.clearRect(0,0,w,h);ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
+  ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
   for(let pa=0;pa<=350;pa+=50){ctx.beginPath();ctx.moveTo(L,y(pa));ctx.lineTo(w-R,y(pa));ctx.stroke();ctx.fillText(String(pa),5,y(pa)+3)}
-  for(let qv=0;qv<=350;qv+=50){ctx.beginPath();ctx.moveTo(x(qv),T);ctx.lineTo(x(qv),h-B);ctx.stroke();ctx.fillText(String(qv),x(qv)-9,h-B+14)}
+  for(let q=0;q<=350;q+=50){ctx.beginPath();ctx.moveTo(x(q),T);ctx.lineTo(x(q),h-B);ctx.stroke();ctx.fillText(String(q),x(q)-9,h-B+14)}
   ctx.strokeStyle=fg;ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,h-B);ctx.lineTo(w-R,h-B);ctx.stroke();
   ctx.fillText('Tryck (Pa)',L+4,T+9);ctx.fillText('Flöde (m³/h)',w-95,h-5);
-  ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();
-  FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});ctx.stroke();
-  const sysEnd=Math.min(360,Math.max(q*1.25,1));
-  ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(0),y(0));ctx.lineTo(x(sysEnd),y(dp/Math.max(q,1e-9)*sysEnd));ctx.stroke();
-  ctx.fillStyle='#1677bb';ctx.fillText('Fläktkurva',L+8,T+22);ctx.fillStyle='#d97706';ctx.fillText('Systemkurva',L+90,T+22);
-  ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qOperating),y(pOperating),4,0,Math.PI*2);ctx.fill();
-  ctx.fillText('Driftpunkt',Math.min(w-65,x(qOperating)+7),Math.max(T+10,y(pOperating)-7));
+  ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});ctx.stroke();
+  ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x(0),y(0));ctx.lineTo(x(Math.min(360,qt*1.2)),y(systemPressure(pBranch)*Math.pow(Math.min(360,qt*1.2)/Math.max(qt,1e-9),2)));ctx.stroke();
+  ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qt),y(pFan),4,0,Math.PI*2);ctx.fill();
+  ctx.fillStyle=fg;ctx.fillText('Gemensam driftpunkt',Math.min(w-115,x(qt)+7),Math.max(T+12,y(pFan)-7));
 }
 function phys(L){
   const pr=$('pr');params();
@@ -620,7 +634,9 @@ function captureRoom(){
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
  const arrays={inl:inl.slice(),snk:snk.slice(),bR:bR.slice(),bD:bD.slice(),autoBR:autoBR.slice(),autoBD:autoBD.slice()};
- return{fields,arrays};
+ let dpPa=0;
+ if(P.ok&&flowCells.length&&cntInl()){let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];dpPa=pmax*(P.Q/TOT)*1.8e-5/P.Tp}
+ return{fields,arrays,dpPa};
 }
 function loadRoom(which){
  const snap=roomSnapshots[which];
@@ -638,6 +654,7 @@ function loadRoom(which){
  if(!snap){inl.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3)}
  params();solve();draw();
  activeRoom=which;
+ roomSnapshots[which]=captureRoom();
  $('roomInfo').textContent=which==='1'?'Rum 1: 3,7 × 7,0 m, luftspalt':'Rum 2: 3,7 × 5,7 m, Platonmatta';
  updateSharedSummary();
 }
@@ -649,9 +666,9 @@ function updateSharedSummary(){
  const q1=f1?Number(f1.QT)*3.6:0,q2=f2?Number(f2.QT)*3.6:0;
  const total=q1+q2;
  const d1=Math.max(5,Math.min(100,Number($('damper1').value)||100)),d2=Math.max(5,Math.min(100,Number($('damper2').value)||100));
- $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: '+area1.toFixed(2)+' m²'+(f1?' · inställt rumflöde '+q1.toFixed(1)+' m³/h':' · öppna rummet för att beräkna flödet')+
- '<br>Rum 2: '+area2.toFixed(2)+' m²'+(f2?' · inställt rumflöde '+q2.toFixed(1)+' m³/h':' · öppna rummet för att beräkna flödet')+
- '<br><b>Sammanlagt inställt flöde: '+total.toFixed(1)+' m³/h</b><br>Spjällöppning: gren 1 '+d1+' %, gren 2 '+d2+' %. Gemensam rördiameter Ø'+$('ductDiameter').value+' mm.';
+ $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: '+area1.toFixed(2)+' m² · inställt referensflöde '+q1.toFixed(1)+' m³/h'+
+ '<br>Rum 2: '+area2.toFixed(2)+' m² · inställt referensflöde '+q2.toFixed(1)+' m³/h'+
+ '<br><b>Sammanlagt inställt referensflöde: '+total.toFixed(1)+' m³/h</b><br>Spjällöppning: gren 1 '+d1+' %, gren 2 '+d2+' %. Gemensam rördiameter Ø'+$('ductDiameter').value+' mm.';
 }
 $('roomPicker').addEventListener('change',e=>{
  if(busy){e.target.value=activeRoom;return}
