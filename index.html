@@ -24,6 +24,12 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <label>Golv X (m) <input id="X" type="number" value="3.7" step="0.1" min="0.1"></label><label>Golv Y (m) <input id="Y" type="number" value="7" step="0.1" min="0.1"></label><label>Vägghöjd Z (m) <input id="Z" type="number" value="2.1" step="0.1" min="0.1"></label><label>Cellstorlek (cm) <input id="CS" type="number" value="15" step="1" min="1"></label></fieldset>
 <fieldset><legend>Väggar (av/på)</legend>
 <label><input type="checkbox" id="wN" checked> Norr</label><label><input type="checkbox" id="wS" checked> Söder</label><label><input type="checkbox" id="wW" checked> Väster</label><label><input type="checkbox" id="wE" checked> Öster</label></fieldset>
+<fieldset><legend>Väggtyp och marknivå</legend>
+<label>Norr <select id="typeN"><option value="outer">Yttervägg</option><option value="inner">Innervägg</option></select></label>
+<label>Söder <select id="typeS"><option value="outer">Yttervägg</option><option value="inner">Innervägg</option></select></label>
+<label>Väster <select id="typeW"><option value="outer">Yttervägg</option><option value="inner">Innervägg</option></select></label>
+<label>Öster <select id="typeE"><option value="outer">Yttervägg</option><option value="inner">Innervägg</option></select></label>
+<label>Marknivå över golv (m) <input id="ML" type="number" value="1.6" min="0" step="0.1"></label></fieldset>
 <fieldset><legend>Koppling mellan väggar i hörnen (kräver att båda väggarna är på)</legend>
 <label><input type="checkbox" id="sNW"> Nordväst</label><label><input type="checkbox" id="sNE"> Nordöst</label><label><input type="checkbox" id="sSW"> Sydväst</label><label><input type="checkbox" id="sSE"> Sydöst</label></fieldset>
 <fieldset><legend>Golvtyp</legend>
@@ -40,7 +46,7 @@ const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).v
 const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
 let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,busy=false;
-let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
+let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
 const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
 const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
 const act=(r,c)=>r>=0&&c>=0&&r<Hh&&c<W&&actv[r*W+c]===1;
@@ -53,7 +59,7 @@ function init(){
   nx=a;ny=b;nz=z;W=2*nz+nx;Hh=2*nz+ny;G=W*Hh;reg=new Uint8Array(G);
   for(let r=0;r<Hh;r++)for(let q=0;q<W;q++){const iC=q>=nz&&q<nz+nx,iR=r>=nz&&r<nz+ny;
     reg[id(r,q)]=iR&&iC?1:iC&&r<nz?2:iC&&r>=nz+ny?3:iR&&q<nz?4:iR&&q>=nz+nx?5:0}
-  bR=new Uint8Array(G);bD=new Uint8Array(G);inl=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
+  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);inl=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
   kc=new Float64Array(G);vsc=new Float64Array(G);NBj=new Int32Array(G*4);NBw=new Float64Array(G*4);
   NBx=new Int8Array(G*4);NBy=new Int8Array(G*4);NBn=new Uint8Array(G);snk[id(nz,nz)]=1;
 }
@@ -191,6 +197,21 @@ function lows(){
   return{cells:flowCells.slice(),vx,vy,sp,nm,med,cmin,dead,n,low:v.slice(0,kk).reduce((a,b)=>a+b,0)/kk};
 }
 const score=()=>{const L=lows();return -(.45*Math.min(L.cmin,1)+.25*Math.min(L.low,1)+.30*(1-L.dead/L.n))};
+function priorityGroups(qe){
+ const groups=Array.from({length:8},()=>[]),mark=Math.max(0,gv('ML')||1.6),wt={2:$('typeN').value,3:$('typeS').value,4:$('typeW').value,5:$('typeE').value};
+ for(const i of flowCells){const r=(i/W)|0,c=i%W,k=reg[i];let t=7;
+  if(k===1){const edge=Math.min(r-nz,nz+ny-1-r,c-nz,nz+nx-1-c),corner=(r===nz||r===nz+ny-1)&&(c===nz||c===nz+nx-1);t=corner?0:edge===0?1:3}
+  else{let h=0;if(k===2)h=(nz-1-r)*cs;if(k===3)h=(r-(nz+ny))*cs;if(k===4)h=(nz-1-c)*cs;if(k===5)h=(c-(nz+nx))*cs;
+   const bottom=h<cs*1.01,above=h>=mark;t=wt[k]==='outer'?(bottom?2:above?7:4):(bottom?5:6)}
+  groups[t].push(qe[i]/P.rv);
+ }return groups;
+}
+function listObjective(){
+ const raw=eqVent(),qe=new Float64Array(G);flowCells.forEach((i,k)=>qe[i]=raw[k]);
+ const groups=priorityGroups(qe),weights=[12,9,7,5,3,1.5,.5,.03];let total=0,used=0;
+ groups.forEach((a,k)=>{if(!a.length)return;a.sort((x,y)=>x-y);const n=Math.max(1,Math.ceil(a.length*.1)),v=a.slice(0,n).reduce((x,y)=>x+y,0)/n;total+=weights[k]*Math.min(v,2);used+=weights[k]});
+ return used?-total/used:0;
+}
 function connected(){
   const seen=new Uint8Array(G),st=[];let c=0;
   for(const i of cells)if(snk[i]){seen[i]=1;st.push(i);c++}
@@ -240,7 +261,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
   };
   if(fresh){farthest()}else if(doInlets&&!cntInl())farthest();
   solve();
-  const cost=(y=0)=>score()+PS*(strips.length+y)+PI*cntInl();
+  const cost=(y=0)=>(doLists?listObjective():score())+PS*(strips.length+y)+PI*cntInl();
   const tryChange=(apply,undo,y=0)=>{
     const saved=p.slice();apply();updQ();build();
     let c=Infinity;if(connected()){relax(100);c=cost(y)}
@@ -256,6 +277,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
   };
   const stripFrom=(arr,i,len)=>{const list=[i],st=arr===bR?W:1;let k=i;for(let n=1;n<len;n++){k+=st;if(!validEdge(arr,k,i)||arr[k])break;list.push(k)}return list};
   const setStrip=(s,v)=>{for(const k of s.list)s.arr[k]=v};
+  const setAuto=(s,v)=>{const a=s.arr===bR?autoBR:autoBD;for(const k of s.list)a[k]=v};
   const M=Math.max(nx,ny,nz),stp=Math.max(2,Math.round(M/5)),lens=[...new Set([.4,.7,1].map(f=>Math.max(2,Math.round(f*M))))];
   const candidates=()=>{
     const out=[];
@@ -274,7 +296,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
       if(n%80===0){m.textContent=`${label} ${Math.round(100*n/cs_.length)} %`;await tick()}
     }
     if(!bs)return false;
-    setStrip(bs,1);strips.push(bs);settle();await show(`${label}: ${strips.length} lister`);return true;
+    setStrip(bs,1);setAuto(bs,1);strips.push(bs);settle();await show(`${label}: ${strips.length} lister`);return true;
   };
   const inletPass=async()=>{
     for(let round=0;round<5;round++){
@@ -297,15 +319,21 @@ async function optimize(fresh,doInlets=true,doLists=true){
     }
   };
   if(doInlets)await inletPass();
-  if(doLists)for(let s=0;s<MS;s++)if(!(await placeBest(`Lister ${s+1}/${MS}`)))break;
+  if(doLists){
+  for(const arr of [bR,bD]){const own=arr===bR?autoBR:autoBD;for(let edge=0;edge<G;edge++)if(own[edge]&&arr[edge]){
+   const one={arr,list:[edge]},before=cost(),after=tryChange(()=>setStrip(one,0),()=>setStrip(one,1),-1);
+   if(after<before-1e-5){setStrip(one,0);setAuto(one,0);settle();await show('Tar bort automatisk list som försämrar prioriterad ventilation')}
+  }}
+  for(let s=0;s<MS;s++)if(!(await placeBest(`Lister ${s+1}/${MS}`)))break;
+}
   if(doInlets&&doLists)await inletPass();
   if(doLists)for(const s of [...strips]){
     const c0_=cost(),c=tryChange(()=>setStrip(s,0),()=>setStrip(s,1),-1);
-    if(c<=c0_+1e-5){setStrip(s,0);strips.splice(strips.indexOf(s),1);settle()}
+    if(c<=c0_+1e-5){setStrip(s,0);setAuto(s,0);strips.splice(strips.indexOf(s),1);settle()}
   }
   solve();const L2=lows();draw();
   const pct=x=>x==null?'\u2013':Math.round(x*100)+' %';
-  m.textContent+=` | ${cntInl()} tilluftspunkter, ${strips.length} lister (${strips.map(s=>s.list.length).join(', ')} rutor) | Sämsta hörn ${pct(S0&&S0.cmin)} \u2192 ${pct(L2.cmin)} av medianhastigheten | Döda celler ${S0?S0.dead:'\u2013'} \u2192 ${L2.dead}`;
+  m.textContent+=` | ${cntInl()} tilluftspunkter, ${strips.length} nya lister | Optimerar ekvivalent ventilation i prioriterade zoner (ytterhörn först).`;
   busy=false;btn.disabled=false;$('start').disabled=false;$('optlists').disabled=false;$('optflow').disabled=false;
 }
 async function optimizeFlow(){
@@ -444,16 +472,17 @@ addEventListener('pointerup',()=>{
   down=false;
   if(vstart){
     const r=lineEdges(vstart,vcur);vstart=null;pv=null;
-    if(r.list.length){const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list)A[i]=v;solve()}
+    if(r.list.length){const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list){A[i]=v;(A===bR?autoBR:autoBD)[i]=0}solve()}
     draw();
   }
 });
 const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
 $('clri').onclick=()=>{inl.fill(0);redo()};
-$('clr').onclick=()=>{bR.fill(0);bD.fill(0);redo()};
+$('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
 $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimize(false,false,true);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true,false,false);$('tests').onclick=runTests;
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
+for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
