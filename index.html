@@ -332,7 +332,7 @@ function updateFanCapacity(){
     const qs=branchFlows(pb),qt=qs[0]+qs[1];
     return pb+km*qt*qt;
   };
-  const shut=FAN_CURVE[FAN_CURVE.length-1].p;
+  const shut=FAN_CURVE[0].p;
   let lo=0,hi=shut;
   for(let i=0;i<80;i++){
     const mid=(lo+hi)/2,qs=branchFlows(mid),qt=qs[0]+qs[1];
