@@ -15,6 +15,9 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 </style></head><body>
 <h1>Flöde i rum (golv + upp till fyra väggar, utvikt)</h1>
 <p>Golvet ligger i mitten och väggarna är utvikta runt det (norr överst, söder nederst, väster till vänster, öster till höger). Tilluft: klicka/dra på celler. Lister: dra en rak linje, drar du över en befintlig tas den bort. Utsug: klicka på en cell för att lägga till, klicka på ett befintligt utsug för att ta bort det (minst ett krävs).</p>
+<fieldset><legend>Rum</legend>
+<label>Aktivt rum <select id="roomPicker"><option value="1">Rum 1 – luftspalt</option><option value="2">Rum 2 – Platonmatta</option></select></label>
+<span id="roomInfo">Rum 1: 3,7 × 7,0 m, luftspalt</span></fieldset>
 <canvas id="c" width="640" height="640"></canvas>
 <div>
 <label><input type="radio" name="md" value="tilluft" checked> Sätt tilluft</label><label><input type="radio" name="md" value="lister"> Sätt lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
@@ -43,6 +46,17 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <div id="fanCapacity" style="font-size:13px;line-height:1.55">Kapaciteten visas när en aktiv tilluft–utsug-väg finns.</div>
 <canvas id="fanCurve" width="520" height="210" style="width:100%;max-width:520px;height:auto;margin-top:6px"></canvas>
 <p>Modellkurva baserad på Soler &amp; Palau VENT-100 ECOWATT, anpassad till Isolas referenspunkter 244 m³/h vid 50 Pa och 348 m³/h vid 0 Pa. Detta är en uppskattning, inte en verifierad Isola-kurva. <a href="https://statics.solerpalau.com/media/import/documentation/EN_VENT-ECOWATT.pdf" target="_blank" rel="noopener">Källdokument: S&amp;P VENT ECOWATT</a>.</p>
+</fieldset>
+<fieldset><legend>Gemensamt frånluftssystem – en fläkt, två grenar</legend>
+<p>Rummen har separata luftspaltsberäkningar. Båda grenarna ansluts till ett gemensamt huvudrör och samma fläkt.</p>
+<label>Gren 1 spjällöppning (%) <input id="damper1" type="number" value="100" min="5" max="100"></label>
+<label>Gren 2 spjällöppning (%) <input id="damper2" type="number" value="100" min="5" max="100"></label><br>
+<label>Grenrör längd rum 1 (m) <input id="branchLength1" type="number" value="3" min="0" step="0.5"></label>
+<label>Grenrör längd rum 2 (m) <input id="branchLength2" type="number" value="3" min="0" step="0.5"></label>
+<label>Huvudrör längd (m) <input id="mainLength" type="number" value="5" min="0" step="0.5"></label>
+<label>Rördiameter (mm) <input id="ductDiameter" type="number" value="100" min="50" step="5"></label>
+<div id="sharedSummary" style="font-size:13px;line-height:1.55"></div>
+<p>Flödena ovan är rummens separata modellvärden. Spjäll och rör är inlagda som gemensamma systeminställningar; tryckfalls- och fläktarbetspunktskopplingen byggs i nästa beräkningssteg och visas därför inte som färdigberäknad ännu.</p>
 </fieldset>
 <div id="m"></div><div id="testresults" style="font-size:13px;margin-top:8px;white-space:pre-wrap"></div>
 <div id="pr" style="font-size:13px;margin-top:6px;color:var(--mut)"></div>
@@ -597,5 +611,55 @@ $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*10
 $('setq').onclick=()=>{if(busy)return;solve();$('QT').value=(gv('RV')*flowCells.length*cs*cs/3.6).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
 document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
+
+const roomSnapshots={1:null,2:null};
+let activeRoom='1';
+const roomFieldIds=['X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','JF','SEED','MS'];
+function captureRoom(){
+ const fields={};
+ for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
+ fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
+ const arrays={};
+ for(const k of ['inl','snk','bR','bD','autoBR','autoBD'])if(window[k] instanceof Uint8Array)arrays[k]=window[k].slice();
+ return{fields,arrays};
+}
+function loadRoom(which){
+ const snap=roomSnapshots[which];
+ if(snap){for(const [id_,v] of Object.entries(snap.fields)){const e=$(id_);if(e){if(e.type==='checkbox')e.checked=v;else e.value=v}}
+  const ft=document.querySelector('input[name=ft][value="'+snap.fields.ft+'"]');if(ft)ft.checked=true;
+ }else if(which==='1'){
+  Object.assign({},{});$('X').value='3.7';$('Y').value='7';$('GAP').value='2';
+  document.querySelector('input[name=ft][value="air"]').checked=true;
+ }else{
+  $('X').value='3.7';$('Y').value='5.7';$('GAP').value='2';
+  document.querySelector('input[name=ft][value="plast"]').checked=true;
+ }
+ init();refresh();
+ if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(window[k] instanceof Uint8Array&&window[k].length===a.length)window[k].set(a)}}
+ if(!snap){inl.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0)}
+ params();solve();draw();
+ activeRoom=which;
+ $('roomInfo').textContent=which==='1'?'Rum 1: 3,7 × 7,0 m, luftspalt':'Rum 2: 3,7 × 5,7 m, Platonmatta';
+ updateSharedSummary();
+}
+function updateSharedSummary(){
+ const a=roomSnapshots[1],b=roomSnapshots[2],cur=captureRoom();
+ const read=(snap,fallback)=>snap?snap.fields:fallback;
+ const f1=read(a,activeRoom==='1'?cur.fields:null),f2=read(b,activeRoom==='2'?cur.fields:null);
+ const area1=f1?Number(f1.X)*Number(f1.Y):25.9,area2=f2?Number(f2.X)*Number(f2.Y):21.09;
+ const q1=f1?Number(f1.QT)*3.6:0,q2=f2?Number(f2.QT)*3.6:0;
+ const total=q1+q2;
+ const d1=Math.max(5,Math.min(100,Number($('damper1').value)||100)),d2=Math.max(5,Math.min(100,Number($('damper2').value)||100));
+ $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: '+area1.toFixed(2)+' m²'+(f1?' · inställt rumflöde '+q1.toFixed(1)+' m³/h':' · öppna rummet för att beräkna flödet')+
+ '<br>Rum 2: '+area2.toFixed(2)+' m²'+(f2?' · inställt rumflöde '+q2.toFixed(1)+' m³/h':' · öppna rummet för att beräkna flödet')+
+ '<br><b>Sammanlagt inställt flöde: '+total.toFixed(1)+' m³/h</b><br>Spjällöppning: gren 1 '+d1+' %, gren 2 '+d2+' %. Gemensam rördiameter Ø'+$('ductDiameter').value+' mm.';
+}
+$('roomPicker').addEventListener('change',e=>{
+ if(busy){e.target.value=activeRoom;return}
+ roomSnapshots[activeRoom]=captureRoom();
+ loadRoom(e.target.value);
+});
+for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',updateSharedSummary);
+
 init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();
 </script></body></html>
