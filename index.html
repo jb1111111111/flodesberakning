@@ -619,8 +619,7 @@ function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
- const arrays={};
- for(const k of ['inl','snk','bR','bD','autoBR','autoBD'])if(window[k] instanceof Uint8Array)arrays[k]=window[k].slice();
+ const arrays={inl:inl.slice(),snk:snk.slice(),bR:bR.slice(),bD:bD.slice(),autoBR:autoBR.slice(),autoBD:autoBD.slice()};
  return{fields,arrays};
 }
 function loadRoom(which){
@@ -628,14 +627,14 @@ function loadRoom(which){
  if(snap){for(const [id_,v] of Object.entries(snap.fields)){const e=$(id_);if(e){if(e.type==='checkbox')e.checked=v;else e.value=v}}
   const ft=document.querySelector('input[name=ft][value="'+snap.fields.ft+'"]');if(ft)ft.checked=true;
  }else if(which==='1'){
-  Object.assign({},{});$('X').value='3.7';$('Y').value='7';$('GAP').value='2';
+  $('X').value='3.7';$('Y').value='7';$('GAP').value='2';
   document.querySelector('input[name=ft][value="air"]').checked=true;
  }else{
   $('X').value='3.7';$('Y').value='5.7';$('GAP').value='2';
   document.querySelector('input[name=ft][value="plast"]').checked=true;
  }
  init();refresh();
- if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(window[k] instanceof Uint8Array&&window[k].length===a.length)window[k].set(a)}}
+ if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,snk,bR,bD,autoBR,autoBD})[k].length===a.length)({inl,snk,bR,bD,autoBR,autoBD})[k].set(a)}}
  if(!snap){inl.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0)}
  params();solve();draw();
  activeRoom=which;
@@ -661,5 +660,5 @@ $('roomPicker').addEventListener('change',e=>{
 });
 for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',updateSharedSummary);
 
-init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();
+init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();updateSharedSummary();
 </script></body></html>
