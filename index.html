@@ -320,10 +320,17 @@ async function optimize(fresh,doInlets=true,doLists=true){
   };
   if(doInlets)await inletPass();
   if(doLists){
-  for(const arr of [bR,bD]){const own=arr===bR?autoBR:autoBD;for(let edge=0;edge<G;edge++)if(own[edge]&&arr[edge]){
-   const one={arr,list:[edge]},before=cost(),after=tryChange(()=>setStrip(one,0),()=>setStrip(one,1),-1);
-   if(after<before-1e-5){setStrip(one,0);setAuto(one,0);settle();await show('Tar bort automatisk list som försämrar prioriterad ventilation')}
-  }}
+  for(const arr of [bR,bD]){
+   const own=arr===bR?autoBR:autoBD,step=arr===bR?W:1,seen=new Uint8Array(G),runs=[];
+   for(let edge=0;edge<G;edge++)if(own[edge]&&arr[edge]&&!seen[edge]){
+    const list=[edge];seen[edge]=1;let k=edge;
+    while(true){const next=k+step;if(next>=G||!own[next]||!arr[next]||seen[next])break; if(arr===bD&&Math.floor(next/W)!==Math.floor(k/W))break;if(arr===bR&&next%W!==k%W)break;list.push(next);seen[next]=1;k=next}
+    runs.push({arr,list});
+   }
+   for(const run of runs){const before=cost(),after=tryChange(()=>setStrip(run,0),()=>setStrip(run,1),-run.list.length);
+    if(after<before-1e-5){setStrip(run,0);setAuto(run,0);settle();await show('Tar bort automatisk list som försämrar prioriterad ventilation')}
+   }
+  }
   for(let s=0;s<MS;s++)if(!(await placeBest(`Lister ${s+1}/${MS}`)))break;
 }
   if(doInlets&&doLists)await inletPass();
