@@ -18,7 +18,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <canvas id="c" width="640" height="640"></canvas>
 <div>
 <label><input type="radio" name="md" value="tilluft" checked> Sätt tilluft</label><label><input type="radio" name="md" value="lister"> Sätt lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
-<button id="clri">Rensa tilluft</button><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
+<button id="clri">Rensa tilluft</button><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="optflow">Optimera totalt luftflöde</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
 </div>
 <fieldset><legend>Geometri (ändring nollställer tilluft, lister och utsug)</legend>
 <label>Golv X (m) <input id="X" type="number" value="3.7" step="0.1" min="0.1"></label><label>Golv Y (m) <input id="Y" type="number" value="7" step="0.1" min="0.1"></label><label>Vägghöjd Z (m) <input id="Z" type="number" value="2.1" step="0.1" min="0.1"></label><label>Cellstorlek (cm) <input id="CS" type="number" value="15" step="1" min="1"></label></fieldset>
@@ -308,6 +308,73 @@ async function optimize(fresh){
   m.textContent+=` | ${cntInl()} tilluftspunkter, ${strips.length} lister (${strips.map(s=>s.list.length).join(', ')} rutor) | Sämsta hörn ${pct(S0&&S0.cmin)} \u2192 ${pct(L2.cmin)} av medianhastigheten | Döda celler ${S0?S0.dead:'\u2013'} \u2192 ${L2.dead}`;
   busy=false;btn.disabled=false;$('start').disabled=false;
 }
+async function optimizeFlow(){
+  const btn=$('optflow'),m=$('m');
+  if(busy)return;
+  params();
+  if(!P.ok){m.textContent='Kontrollera inmatningsvärdena innan optimering.';return}
+  busy=true;btn.disabled=true;$('opt').disabled=true;$('start').disabled=true;
+  const originalQ=gv('QT')/1000,barrierR=bR.slice(),barrierD=bD.slice();
+  const groups=topGroups(),all=groups.flat();
+  const candidates=[...new Set(all)];
+  // Begränsa sökningen till jämnt fördelade kandidater så att den fungerar även i stora modeller.
+  const cand=candidates.length>36?Array.from({length:36},(_,k)=>candidates[Math.round(k*(candidates.length-1)/35)]):candidates;
+  const quickSolve=()=>{
+    params();build();updQ();p.fill(0);let t=0;
+    while(t<2600){const md=relax(100);t+=100;let mx=0;for(const i of flowCells)if(p[i]>mx)mx=p[i];if(md<=1e-7*mx&&t>=300)break}
+  };
+  const need=()=>{
+    if(!flowCells.length)return Infinity;
+    const qe=eqVent(),v=Array.from(qe).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(v.length*.05));
+    const q5=v.slice(0,k).reduce((a,b)=>a+b,0)/k;
+    return q5>0?P.Q*P.rv/q5:Infinity;
+  };
+  const tick=()=>new Promise(r=>setTimeout(r,0));
+  try{
+    if(!cntInl()){
+      // Om inga tilluftspunkter finns: placera två på den tillgängliga väggen, långt från utsuget.
+      build();const dist=new Int32Array(G).fill(-1),q=[];
+      for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
+      for(let h=0;h<q.length;h++){const i=q[h];for(let z=0;z<NBn[i];z++){const j=NBj[i*4+z];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
+      const gp=groups.find(a=>a.length)||[];
+      const reachable=gp.filter(i=>dist[i]>=0);
+      if(!reachable.length)throw new Error('Hittar ingen tillgänglig tilluftsplats med väg till utsuget.');
+      let a=reachable[0];for(const i of reachable)if(dist[i]>dist[a])a=i;
+      inl.fill(0);inl[a]=1;
+      let b=null;for(const i of reachable)if(i!==a&&(b===null||dist[i]>dist[b]))b=i;
+      if(b!==null&&reachable.length>2)inl[b]=1;
+    }
+    quickSolve();let best=need();
+    if(!Number.isFinite(best))throw new Error('Ingen öppen väg mellan tilluft och utsug. Kontrollera gula barriärer.');
+    // Flytta en befintlig tilluftspunkt i taget; barriärerna lämnas orörda.
+    const inletIds=()=>Array.from({length:G},(_,i)=>i).filter(i=>inl[i]&&!snk[i]);
+    let round=0;
+    for(const inlet of inletIds()){
+      let chosen=inlet,localBest=best;
+      for(let k=0;k<cand.length;k++){
+        const pos=cand[k];
+        if(snk[pos]||(inl[pos]&&pos!==inlet))continue;
+        inl[inlet]=0;inl[pos]=1;
+        quickSolve();const value=need();
+        if(value<localBest){localBest=value;chosen=pos}
+        inl[pos]=0;inl[inlet]=1;
+        if(k%8===0){m.textContent='Söker tilluftsplacering… '+Math.round(100*(k+1)/cand.length)+' %';await tick()}
+      }
+      if(chosen!==inlet){inl[inlet]=0;inl[chosen]=1;best=localBest}
+      round++;
+    }
+    // Finjustera totalflödet till lägsta flöde som når riktvärdet i de sämsta 5 % av aktiva celler.
+    quickSolve();const required=need();
+    if(!Number.isFinite(required))throw new Error('Optimeringen kunde inte hitta ett fungerande flöde.');
+    $('QT').value=Math.max(.001,required*1000).toFixed(3);
+    solve();const L=lows(),qe=Array.from(eqVent()).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(qe.length*.05));
+    const q5=qe.slice(0,k).reduce((a,b)=>a+b,0)/k;
+    if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
+    draw();
+    m.textContent='Optimering klar: '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Sämsta 5 % når '+(q5/P.rv*100).toFixed(0)+' % av riktvärdet. '+cntInl()+' tilluftspunkter; inga barriärer har lagts till eller ändrats.';
+  }catch(e){m.textContent='Optimeringen avbröts: '+e.message;solve();draw()}
+  finally{busy=false;btn.disabled=false;$('opt').disabled=false;$('start').disabled=false}
+}
 function eqVent(){
   // Varje m² yta avger en förorening; den följer luften (uppströms-schema, exakt eftersom flödet alltid går från högre till lägre tryck).
   // b = föroreningsnivå per avgiven mängd (s/m). Ekvivalent ventilation per m² = 1/b (m³/s per m²).
@@ -420,7 +487,7 @@ const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();r
 $('clri').onclick=()=>{inl.fill(0);redo()};
 $('clr').onclick=()=>{bR.fill(0);bD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
-$('opt').onclick=()=>optimize(false);$('start').onclick=()=>optimize(true);$('tests').onclick=runTests;
+$('opt').onclick=()=>optimize(false);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true);$('tests').onclick=runTests;
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
