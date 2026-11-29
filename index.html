@@ -684,7 +684,7 @@ function scheduleSave(){
  clearTimeout(saveTimer);saveTimer=setTimeout(saveProject,350);
 }
 function restoreProject(data){
- if(!data||data.version!==1||!data.rooms||!data.rooms[1]||!data.rooms[2])throw new Error('Backupfilen har fel format eller saknar ett rum.');
+ if(!data||data.version!==1||!data.rooms||!data.rooms[1])throw new Error('Backupfilen har fel format eller saknar rum 1.');
  restoringProject=true;
  roomSnapshots[1]=data.rooms[1];roomSnapshots[2]=data.rooms[2];
  if(data.shared)for(const id_ of sharedFieldIds)if(data.shared[id_]!==undefined)$(id_).value=data.shared[id_];
@@ -770,7 +770,7 @@ $('roomPicker').addEventListener('change',e=>{
 for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',updateSharedSummary);
 
 const savedProject=(()=>{try{const raw=localStorage.getItem(PROJECT_KEY);return raw?JSON.parse(raw):null}catch(e){return null}})();
-if(savedProject&&savedProject.version===1&&savedProject.rooms&&savedProject.rooms[1]&&savedProject.rooms[2]){
+if(savedProject&&savedProject.version===1&&savedProject.rooms&&savedProject.rooms[1]){
  try{restoreProject(savedProject)}catch(e){init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();updateSharedSummary();$('saveStatus').textContent='Kunde inte läsa autosparat projekt.'}
 }else{
  init();refresh();$('QT').value=(gv('RV')*cells.length*cs*cs/3.6).toFixed(3);solve();draw();updateSharedSummary();
