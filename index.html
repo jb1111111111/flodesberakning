@@ -107,13 +107,14 @@ function build(){
   }
 }
 function runTests(){
-  const out=[],pass=(name,ok,detail='')=>out.push({name,ok,detail});
+  const out=[],pass=(name,ok,detail='')=>out.push({name,status:ok?'PASS':'FAIL',detail}),skip=(name,detail='')=>out.push({name,status:'SKIP',detail});
   params();
   if(!P.ok){$('testresults').textContent='Tester kunde inte köras: kontrollera inmatningsvärdena.';return}
   solve();
   const active=new Set(flowCells),inlets=flowCells.filter(i=>inl[i]&&!snk[i]).length;
-  pass('Aktiv beräkningsväg',flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]),
-    `${inlets} tilluftspunkter, ${flowCells.filter(i=>snk[i]).length} utsugsceller, ${flowCells.length} aktiva celler.`);
+  const hasRoute=flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]);
+  if(hasRoute)pass('Aktiv beräkningsväg',true,`${inlets} tilluftspunkter, ${flowCells.filter(i=>snk[i]).length} utsugsceller, ${flowCells.length} aktiva celler.`);
+  else skip('Aktiv beräkningsväg','Ingen tilluftspunkt är placerad. Lägg till minst en tilluftspunkt i läget Sätt tilluft; utsuget finns redan.');
   // Reclassify every geometric component independently and compare it with flowCells.
   let seen=new Set(),componentOK=true,components=0,excluded=0;
   for(const start of cells)if(!seen.has(start)){
@@ -128,26 +129,31 @@ function runTests(){
     `${components} geometriska komponenter; ${excluded} celler i zoner utan komplett tilluft–utsug-väg exkluderade.`);
   // No graph edge may cross a marked solid wall/list.
   let leaks=0;
-  for(const i of flowCells)for(let k=0;k<NBn[i];k++){
+  for(const i of cells)for(let k=0;k<NBn[i];k++){
     const j=NBj[i*4+k],r=(i/W)|0,c=i%W,rj=(j/W)|0,cj=j%W;
     if(r===rj&&Math.abs(c-cj)===1&&bR[Math.min(i,j)])leaks++;
     if(c===cj&&Math.abs(r-rj)===1&&bD[Math.min(i,j)])leaks++;
   }
   pass('Täta barriärer stoppar flöde',leaks===0,leaks?`${leaks} otillåtna kopplingar hittades.`:'Inga beräkningskopplingar går genom markerade barriärer.');
-  // Node-by-node balance and global inlet/outlet balance.
-  let totalIn=0,totalOut=0,maxResidual=0;
-  for(const i of flowCells){
-    let net=0;for(let k=0;k<NBn[i];k++)net+=NBw[i*4+k]*(p[i]-p[NBj[i*4+k]]);
-    if(snk[i])totalOut-=net;
-    else if(inl[i]){totalIn+=inQ;maxResidual=Math.max(maxResidual,Math.abs(net-inQ));}
-    else maxResidual=Math.max(maxResidual,Math.abs(net));
+  // Flow balance is meaningful only when the user has supplied an active inlet-to-exhaust route.
+  if(hasRoute){
+    let totalIn=0,totalOut=0,maxResidual=0;
+    for(const i of flowCells){
+      let net=0;for(let k=0;k<NBn[i];k++)net+=NBw[i*4+k]*(p[i]-p[NBj[i*4+k]]);
+      if(snk[i])totalOut-=net;
+      else if(inl[i]){totalIn+=inQ;maxResidual=Math.max(maxResidual,Math.abs(net-inQ));}
+      else maxResidual=Math.max(maxResidual,Math.abs(net));
+    }
+    const relErr=totalIn>0?Math.abs(totalIn-totalOut)/totalIn:Infinity;
+    pass('Massbalans: tilluft = utsug',relErr<0.01,
+      `Tilluft ${totalIn.toFixed(5)}; utsug ${totalOut.toFixed(5)} (relativ avvikelse ${(relErr*100).toFixed(3)} %; gräns 1 %).`);
+    const residualOK=maxResidual/(inQ||1)<0.01;
+    pass('Flödesbalans i interna celler',residualOK,
+      `Största lokala balansfel ${(maxResidual/(inQ||1)*100).toFixed(3)} % av flödet per tilluftspunkt (gräns 1 %).`);
+  }else{
+    skip('Massbalans: tilluft = utsug','Kan inte beräknas utan en aktiv tilluftspunkt och en väg till utsuget.');
+    skip('Flödesbalans i interna celler','Kan inte beräknas eftersom inga celler är aktiva ännu.');
   }
-  const relErr=totalIn>0?Math.abs(totalIn-totalOut)/totalIn:Infinity;
-  pass('Massbalans: tilluft = utsug',relErr<0.01,
-    `Tilluft ${totalIn.toFixed(5)}; utsug ${totalOut.toFixed(5)} (relativ avvikelse ${(relErr*100).toFixed(3)} %; gräns 1 %).`);
-  const residualOK=maxResidual/(inQ||1)<0.01;
-  pass('Flödesbalans i interna celler',residualOK,
-    `Största lokala balansfel ${(maxResidual/(inQ||1)*100).toFixed(3)} % av flödet per tilluftspunkt (gräns 1 %).`);
   // Analytical reference: three equal-resistance cells, unit conductance and unit source.
   // Exhaust pressure is 0; exact pressures are 2, 1, 0 and flow is 1 through each link.
   const testP=[0,0,0];
@@ -155,8 +161,8 @@ function runTests(){
   const q01=testP[0]-testP[1],q12=testP[1]-testP[2];
   pass('Analytiskt kanaltest',Math.abs(testP[0]-2)<1e-9&&Math.abs(testP[1]-1)<1e-9&&Math.abs(q01-1)<1e-9&&Math.abs(q12-1)<1e-9,
     'Iterativ lösning av tre celler med lika konduktans ska ge tryck 2, 1, 0 och flöde 1 genom båda länkarna.');
-  const failed=out.filter(x=>!x.ok).length;
-  $('testresults').textContent=(failed?'TESTER MISSLYCKADES':'ALLA TESTER GODKÄNDA')+'\n'+out.map(x=>(x.ok?'✓ ':'✗ ')+x.name+'\n  '+x.detail).join('\n')+'\n\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
+  const failed=out.filter(x=>x.status==='FAIL').length,skipped=out.filter(x=>x.status==='SKIP').length;
+  $('testresults').textContent=(failed?'TESTER MISSLYCKADES':skipped?'TESTER KLARA – VISSA HOPPADE ÖVER':'ALLA TESTER GODKÄNDA')+'\n'+out.map(x=>(x.status==='PASS'?'✓ ':x.status==='SKIP'?'– ':'✗ ')+x.name+' ['+x.status+']\n  '+x.detail).join('\n')+'\n\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
 const cntInl=()=>{let n=0;for(const i of flowCells)if(inl[i]&&!snk[i])n++;return n};
 function updQ(){const n=cntInl();inQ=n?TOT/n:1}
