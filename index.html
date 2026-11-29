@@ -114,16 +114,18 @@ function runTests(){
   const active=new Set(flowCells),inlets=flowCells.filter(i=>inl[i]&&!snk[i]).length;
   pass('Aktiv beräkningsväg',flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]),
     `${inlets} tilluftspunkter, ${flowCells.filter(i=>snk[i]).length} utsugsceller, ${flowCells.length} aktiva celler.`);
-  // Every retained connected component must contain both a supply and an exhaust.
-  let seen=new Set(),componentOK=true,components=0;
-  for(const start of flowCells)if(!seen.has(start)){
+  // Reclassify every geometric component independently and compare it with flowCells.
+  let seen=new Set(),componentOK=true,components=0,excluded=0;
+  for(const start of cells)if(!seen.has(start)){
     components++;const q=[start];seen.add(start);let hasI=false,hasE=false;
     for(let h=0;h<q.length;h++){const i=q[h];hasI=hasI||(!!inl[i]&&!snk[i]);hasE=hasE||!!snk[i];
-      for(let k=0;k<NBn[i];k++){const j=NBj[i*4+k];if(active.has(j)&&!seen.has(j)){seen.add(j);q.push(j)}}}
-    if(!hasI||!hasE)componentOK=false;
+      for(let k=0;k<NBn[i];k++){const j=NBj[i*4+k];if(!seen.has(j)){seen.add(j);q.push(j)}}}
+    const shouldBeActive=hasI&&hasE;
+    for(const i of q){if(active.has(i)!==shouldBeActive)componentOK=false;}
+    if(shouldBeActive){}else excluded+=q.length;
   }
-  pass('Endast zoner med tilluft och utsug beräknas',componentOK&&seen.size===flowCells.length,
-    `${components} aktiva sammanhängande komponenter; ${cells.length-flowCells.length} celler exkluderade.`);
+  pass('Endast zoner med tilluft och utsug beräknas',componentOK&&flowCells.length===cells.length-excluded,
+    `${components} geometriska komponenter; ${excluded} celler i zoner utan komplett tilluft–utsug-väg exkluderade.`);
   // No graph edge may cross a marked solid wall/list.
   let leaks=0;
   for(const i of flowCells)for(let k=0;k<NBn[i];k++){
