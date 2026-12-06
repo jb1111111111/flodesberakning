@@ -45,10 +45,10 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
 <label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
 <div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
-<fieldset><legend>Fläkt- och zonkapacitet (uppskattad referenskurva)</legend>
+<fieldset><legend>Fläkt- och zonkapacitet – Östberg CK 100 C1 EC</legend><label>Fläktens styrsignal <select id="fanVoltage"><option value="2">2 V</option><option value="4">4 V</option><option value="6">6 V</option><option value="8">8 V</option><option value="10" selected>10 V (max)</option></select></label>
 <div id="fanCapacity" style="font-size:13px;line-height:1.55">Kapaciteten visas när en aktiv tilluft–utsug-väg finns.</div>
 <canvas id="fanCurve" width="520" height="210" style="width:100%;max-width:520px;height:auto;margin-top:6px"></canvas>
-<p>Modellkurva baserad på Soler &amp; Palau VENT-100 ECOWATT, anpassad till Isolas referenspunkter 244 m³/h vid 50 Pa och 348 m³/h vid 0 Pa. Detta är en uppskattning, inte en verifierad Isola-kurva. <a href="https://statics.solerpalau.com/media/import/documentation/EN_VENT-ECOWATT.pdf" target="_blank" rel="noopener">Källdokument: S&amp;P VENT ECOWATT</a>.</p>
+<p>Fläktkurva för Östberg CK 100 C1 EC-y2, ungefärligt avläst från tillverkarens tryck-/flödesdiagram för vald styrsignal. Punkterna mellan avlästa värden interpoleras. Kurvan är därför en modellapproximation, inte en digital originalkurva. <a href="https://fsp.ostberg.com/products/4371/ck-100-c1-ec/?lang=se" target="_blank" rel="noopener">Östberg – produktdata och diagram</a>.</p>
 </fieldset>
 <fieldset><legend>Gemensamt frånluftssystem – en fläkt, två grenar</legend>
 <p>Rummen har separata luftspaltsberäkningar. Båda grenarna ansluts till ett gemensamt huvudrör och samma fläkt.</p>
@@ -250,37 +250,40 @@ function topGroups(){
   if(!gs.length){f(nx,k=>id(nz,nz+k));f(nx,k=>id(nz+ny-1,nz+k));f(ny,k=>id(nz+k,nz));f(ny,k=>id(nz+k,nz+nx-1))}
   return gs;
 }
+// CK 100 C1 EC-y2: approximativ avläsning av tillverkarens P-Q-diagram.
+// Q anges i m³/h och P i Pa. Kurvorna mellan diagrammets punkter interpoleras linjärt.
+const CK100_CURVES={
+  2:[[0,30],[10,20],[20,0]],
+  4:[[0,105],[18,85],[36,45],[72,0]],
+  6:[[0,230],[36,195],[72,145],[108,75],[155,0]],
+  8:[[0,410],[36,365],[72,285],[108,175],[234,0]],
+  10:[[0,595],[72,545],[144,485],[216,410],[288,300],[360,95],[371,0]]
+};
 function fanCurvePoints(){
-  const raw=[ [0,295.2],[25,284.4],[50,270],[75,259.2],[100,244.8],
-    [150,219.6],[200,190.8],[250,136.8],[300,75.6],[350,7.2] ];
-  const scaled=raw.map(([pa,q])=>{
-    const v=pa<=50 ? 348+(q-295.2)*(244-348)/(270-295.2) : q*(244/270);
-    return {q:v,p:pa};
-  });
-  const last=scaled[scaled.length-1],prev=scaled[scaled.length-2];
-  const shut=last.p+(last.q/(prev.q-last.q))*(last.p-prev.p);
-  scaled.push({q:0,p:shut});
-  scaled.sort((a,b)=>a.q-b.q);
-  return scaled;
+ const voltage=Number($('fanVoltage')?.value)||10,raw=CK100_CURVES[voltage]||CK100_CURVES[10];
+ return raw.map(([q,p])=>({q,p}));
 }
-const FAN_CURVE=fanCurvePoints();
+let FAN_CURVE=fanCurvePoints();
 function fanPressureAtFlow(q){
-  if(q<=0)return FAN_CURVE[0].p;
-  if(q>=348)return 0;
-  for(let i=1;i<FAN_CURVE.length;i++)if(q<=FAN_CURVE[i].q){
-    const a=FAN_CURVE[i-1],b=FAN_CURVE[i],t=(q-a.q)/(b.q-a.q);
-    return a.p+(b.p-a.p)*t;
-  }
-  return 0;
+ const maxQ=FAN_CURVE[FAN_CURVE.length-1].q;
+ if(q<=0)return FAN_CURVE[0].p;
+ if(q>=maxQ)return 0;
+ for(let i=1;i<FAN_CURVE.length;i++)if(q<=FAN_CURVE[i].q){
+  const a=FAN_CURVE[i-1],b=FAN_CURVE[i],t=(q-a.q)/(b.q-a.q);
+  return a.p+(b.p-a.p)*t;
+ }
+ return 0;
 }
 function fanFlowAtPressure(pa){
-  if(pa>=FAN_CURVE[0].p)return 0;
-  if(pa<=0)return 348;
-  let lo=0,hi=348;
-  for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>pa)lo=mid;else hi=mid}
-  return (lo+hi)/2;
+ const maxQ=FAN_CURVE[FAN_CURVE.length-1].q;
+ if(pa>=FAN_CURVE[0].p)return 0;
+ if(pa<=0)return maxQ;
+ let lo=0,hi=maxQ;
+ for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>pa)lo=mid;else hi=mid}
+ return (lo+hi)/2;
 }
 function updateFanCapacity(){
+  FAN_CURVE=fanCurvePoints();
   if(applyingSharedFlow)return;
   const el=$('fanCapacity'),canvas=$('fanCurve'),ctx=canvas.getContext('2d');
   const current=captureRoom();
@@ -291,8 +294,8 @@ function updateFanCapacity(){
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg').trim()||'#222',grid=css.getPropertyValue('--grid').trim()||'#ccc';
   ctx.clearRect(0,0,w,h);
   ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
-  for(let pa=0;pa<=350;pa+=50){ctx.beginPath();ctx.moveTo(L,y(pa));ctx.lineTo(w-R,y(pa));ctx.stroke();ctx.fillText(String(pa),5,y(pa)+3)}
-  for(let q=0;q<=350;q+=50){ctx.beginPath();ctx.moveTo(x(q),T);ctx.lineTo(x(q),h-B);ctx.stroke();ctx.fillText(String(q),x(q)-9,h-B+14)}
+  for(let pa=0;pa<=600;pa+=100){ctx.beginPath();ctx.moveTo(L,y(pa));ctx.lineTo(w-R,y(pa));ctx.stroke();ctx.fillText(String(pa),5,y(pa)+3)}
+  for(let q=0;q<=400;q+=50){ctx.beginPath();ctx.moveTo(x(q),T);ctx.lineTo(x(q),h-B);ctx.stroke();ctx.fillText(String(q),x(q)-9,h-B+14)}
   ctx.strokeStyle=fg;ctx.beginPath();ctx.moveTo(L,T);ctx.lineTo(L,h-B);ctx.lineTo(w-R,h-B);ctx.stroke();
   ctx.fillText('Tryck (Pa)',L+4,T+9);ctx.fillText('Flöde (m³/h)',w-95,h-5);
   // Fläktkurvan ritas alltid, även innan båda rumsgrenarna har mätbart motstånd.
@@ -347,13 +350,13 @@ function updateFanCapacity(){
   const pMain=km*qt*qt,pFan=systemPressure(pBranch);
   const dp1=r1*q1+k1*q1*q1,dp2=r2*q2+k2*q2*q2;
   const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
-  const status=qt>348?'Utanför modellkurvans flödesområde':qt>244?'Över Isolas angivna referensflöde':'Under Isolas angivna referensflöde';
-  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (uppskattad fläktkurva)<br>'+
+  const status='Driftpunkt beräknad mot CK 100 C1 EC-kurvan vid '+$('fanVoltage').value+' V';
+  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (CK 100 C1 EC, '+$('fanVoltage').value+' V)<br>'+
     'Rum 1: '+f1.toFixed(2)+' m² · systemberäknat grenflöde '+q1.toFixed(1)+' m³/h · grenfall '+dp1.toFixed(1)+' Pa<br>'+
     'Rum 2: '+f2.toFixed(2)+' m² · systemberäknat grenflöde '+q2.toFixed(1)+' m³/h · grenfall '+dp2.toFixed(1)+' Pa<br>'+
     'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
     '<b>Bedömning:</b> '+status+'<br>'+
-    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är uppskattad, inte verifierad för Isola. Rummens färg- och pilkartor använder nu respektive beräknat grenflöde.</span>';
+    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är ungefärligt avläst från CK 100 C1 EC:s tillverkardiagram. Rummens färg- och pilkartor använder nu respektive beräknat grenflöde.</span>';
   // Rita den gemensamma systemkurvan genom att variera trycket i grenfördelningen.
   ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();
   for(let i=0;i<=100;i++){
@@ -667,7 +670,7 @@ document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
 const roomSnapshots={1:null,2:null};
 const PROJECT_KEY='flodesberakning_project_v1';
 let saveTimer=null,restoringProject=false;
-const sharedFieldIds=['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'];
+const sharedFieldIds=['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter','fanVoltage'];
 function projectData(){
  roomSnapshots[activeRoom]=captureRoom();
  const shared={};for(const id_ of sharedFieldIds)shared[id_]=$(id_).value;
@@ -825,6 +828,7 @@ $('roomPicker').addEventListener('change',e=>{
  loadRoom(e.target.value);
 });
 for(const id_ of ['damper1','damper2','branchLength1','branchLength2','mainLength','ductDiameter'])$(id_).addEventListener('input',()=>{damperProposal=null;$('applyDampers').disabled=true;updateSharedSummary()});
+$('fanVoltage').addEventListener('change',()=>{FAN_CURVE=fanCurvePoints();damperProposal=null;$('applyDampers').disabled=true;updateSharedSummary();scheduleSave()});
 
 const savedProject=(()=>{try{const raw=localStorage.getItem(PROJECT_KEY);return raw?JSON.parse(raw):null}catch(e){return null}})();
 if(savedProject&&savedProject.version===1&&savedProject.rooms&&savedProject.rooms[1]){
