@@ -68,6 +68,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <script>
 const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).value);
 const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
+const lpsToM3s=v=>Number(v)/1000,lpsToM3h=v=>Number(v)*3.6,m3hToM3s=v=>Number(v)/3600,m3hToLps=v=>Number(v)/3.6,m3sToLps=v=>Number(v)*1000;
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
 let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,busy=false;
 let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
@@ -99,7 +100,7 @@ function refresh(){
   if(!cells.some(i=>snk[i]))snk[id(nz,nz)]=1;
 }
 function params(){
-  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=gv('QT')/1000,rv=gv('RV')/3600;
+  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=lpsToM3s(gv('QT')),rv=gv('RV')/3600;
   P.ok=H>0&&D>0&&phi>0&&phi<1&&Q>0&&gap>0&&rv>0&&fe>0&&vr>=0&&vr<.9&&jf>0&&jf<=1&&jw>0&&jw<=1;if(!P.ok)return;
   const eps=1-phi,Tp=Math.pow(H,3)/12*Math.pow(eps,1.5);
   P.air=document.querySelector('input[name=ft]:checked').value==='air';
@@ -140,6 +141,9 @@ function runTests(){
   const out=[],pass=(name,ok,detail='')=>out.push({name,status:ok?'PASS':'FAIL',detail}),skip=(name,detail='')=>out.push({name,status:'SKIP',detail});
   params();
   if(!P.ok){$('testresults').textContent='Tester kunde inte köras: kontrollera inmatningsvärdena.';return}
+  pass('Enhetsomvandling luftflöde',Math.abs(lpsToM3h(1)-3.6)<1e-12&&Math.abs(m3hToM3s(3600)-1)<1e-12&&Math.abs(m3hToLps(3.6)-1)<1e-12&&Math.abs(m3sToLps(.001)-1)<1e-12,'1 l/s = 3,6 m³/h = 0,001 m³/s; omvandlingar mellan l/s, m³/h och m³/s kontrolleras.');
+  const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
+  pass('Fläktkurvor monotona och ändliga',fanCurvesOK,'Kontrollerar flödesordning, icke-negativa tryck och ändpunkter för alla styrsignaler.');
   solve();
   const active=new Set(flowCells),inlets=flowCells.filter(i=>inl[i]&&!snk[i]).length;
   const hasRoute=flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]);
@@ -305,7 +309,7 @@ function updateFanCapacity(){
   ctx.stroke();
   const roomR=snap=>{
     if(!snap||!(snap.dpPa>0))return null;
-    const q=Number(snap.fields.QT)*3.6;
+    const q=lpsToM3h(Number(snap.fields.QT));
     if(!(q>0)||!Number.isFinite(q))return null;
     // Rummets nätverk är linjärt i denna laminära spaltmodell: Δp = R·Q.
     return snap.dpPa/q;
@@ -373,7 +377,7 @@ function updateFanCapacity(){
   ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qt),y(pFan),4,0,Math.PI*2);ctx.fill();
   ctx.fillStyle=fg;ctx.fillText('Gemensam driftpunkt',Math.min(w-115,x(qt)+7),Math.max(T+12,y(pFan)-7));
   // Solverns tryckfält är flödesoberoende; P.Q skalar hastigheter och luftomsättning i rummets karta.
-  const activeQ=(activeRoom==='1'?q1:q2)/3600;
+  const activeQ=m3hToM3s(activeRoom==='1'?q1:q2);
   if(activeQ>0&&Number.isFinite(activeQ)&&Math.abs(P.Q-activeQ)>Math.max(1e-8,activeQ*1e-5)){
     P.Q=activeQ;
     applyingSharedFlow=true;
@@ -524,7 +528,7 @@ async function optimizeFlow(){
   params();
   if(!P.ok){m.textContent='Kontrollera inmatningsvärdena innan optimering.';return}
   busy=true;btn.disabled=true;$('opt').disabled=true;$('optlists').disabled=true;$('start').disabled=true;
-  const originalQ=gv('QT')/1000;
+  const originalQ=lpsToM3s(gv('QT'));
   const barrierR=bR.slice(),barrierD=bD.slice();
   const quickSolve=()=>{
     params();build();updQ();p.fill(0);let t=0;
@@ -541,7 +545,7 @@ async function optimizeFlow(){
     quickSolve();
     const required=need();
     if(!Number.isFinite(required))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
-    $('QT').value=Math.max(.001,required*1000).toFixed(3);
+    $('QT').value=Math.max(.001,m3sToLps(required)).toFixed(3);
     solve();const qe=Array.from(eqVent()).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(qe.length*.05));
     const q5=qe.slice(0,k).reduce((a,b)=>a+b,0)/k;
     if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
@@ -668,7 +672,7 @@ for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
-$('setq').onclick=()=>{if(busy)return;solve();$('QT').value=(gv('RV')*flowCells.length*cs*cs/3.6).toFixed(3);redo()};
+$('setq').onclick=()=>{if(busy)return;solve();$('QT').value=m3hToLps(gv('RV')*flowCells.length*cs*cs).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
 document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
 
@@ -735,7 +739,7 @@ function captureRoom(){
  const arrays={inl:Array.from(inl),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD)};
  let dpPa=0;
  // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
- const referenceQ=Number(fields.QT)/1000;
+ const referenceQ=lpsToM3s(Number(fields.QT));
  if(P.ok&&flowCells.length&&cntInl()&&referenceQ>0){let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];dpPa=pmax*(referenceQ/TOT)*1.8e-5/P.Tp}
  return{fields,arrays,dpPa};
 }
@@ -764,7 +768,7 @@ let damperProposal=null;
 function calculateDamperPoint(open1,open2,a,b){
  const roomR=snap=>{
   if(!snap||!(snap.dpPa>0))return null;
-  const q=Number(snap.fields.QT)*3.6;
+  const q=lpsToM3h(Number(snap.fields.QT));
   return q>0&&Number.isFinite(q)?snap.dpPa/q:null;
  };
  const r1=roomR(a),r2=roomR(b);if(r1===null||r2===null)return null;
@@ -790,7 +794,7 @@ function suggestDamperSettings(){
  const current=captureRoom(),a=activeRoom==='1'?current:roomSnapshots[1],b=activeRoom==='2'?current:roomSnapshots[2];
  const el=$('damperProposal');
  if(!a||!b||!(a.dpPa>0)||!(b.dpPa>0)){el.textContent='Öppna och beräkna båda rummen med minst en aktiv tilluft–utsug-väg innan spjällförslag kan tas fram.';return}
- const target1=Number(a.fields.QT)*3.6,target2=Number(b.fields.QT)*3.6,targetRatio=target1/target2;
+ const target1=lpsToM3h(Number(a.fields.QT)),target2=lpsToM3h(Number(b.fields.QT)),targetRatio=target1/target2;
  if(!(targetRatio>0&&Number.isFinite(targetRatio))){el.textContent='Kontrollera rummens inställda referensflöden.';return}
  let best=null;
  for(let d1=5;d1<=100;d1+=5)for(let d2=5;d2<=100;d2+=5){
@@ -824,7 +828,7 @@ function calculateFanPointAtVoltage(voltage,a,b){
   FAN_CURVE=fanCurvePointsForVoltage(voltage);
   const roomR=snap=>{
    if(!snap||!(snap.dpPa>0))return null;
-   const q=Number(snap.fields.QT)*3.6;
+   const q=lpsToM3h(Number(snap.fields.QT));
    return q>0&&Number.isFinite(q)?snap.dpPa/q:null;
   };
   const r1=roomR(a),r2=roomR(b);if(r1===null||r2===null)return null;
@@ -855,7 +859,7 @@ function suggestFanSetting(){
   el.textContent='Beräkna båda rummen med minst en aktiv tilluft–utsug-väg först. Fläkten kan då väljas mot båda rummens behov.';
   fanProposalVoltage=null;$('applyFan').disabled=true;return;
  }
- const target1=Number(a.fields.QT)*3.6,target2=Number(b.fields.QT)*3.6;
+ const target1=lpsToM3h(Number(a.fields.QT)),target2=lpsToM3h(Number(b.fields.QT));
  if(!(target1>0&&target2>0&&Number.isFinite(target1)&&Number.isFinite(target2))){
   el.textContent='Kontrollera rummens inställda referensflöden.';return;
  }
@@ -887,7 +891,7 @@ function updateSharedSummary(){
  const read=(snap,fallback)=>snap?snap.fields:fallback;
  const f1=read(a,activeRoom==='1'?cur.fields:null),f2=read(b,activeRoom==='2'?cur.fields:null);
  const area1=f1?Number(f1.X)*Number(f1.Y):25.9,area2=f2?Number(f2.X)*Number(f2.Y):21.09;
- const q1=f1?Number(f1.QT)*3.6:0,q2=f2?Number(f2.QT)*3.6:0;
+ const q1=f1?lpsToM3h(Number(f1.QT)):0,q2=f2?lpsToM3h(Number(f2.QT)):0;
  const total=q1+q2;
  const d1=Math.max(5,Math.min(100,Number($('damper1').value)||100)),d2=Math.max(5,Math.min(100,Number($('damper2').value)||100));
  $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: '+area1.toFixed(2)+' m² · inställt referensflöde '+q1.toFixed(1)+' m³/h'+
