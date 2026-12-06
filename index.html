@@ -784,7 +784,7 @@ function calculateDamperPoint(open1,open2,a,b){
  const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,pFan=pressure(pb);
  const maxQ=FAN_CURVE[FAN_CURVE.length-1].q,fanP=fanPressureAtFlow(qt);
  if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-pFan)>Math.max(3,pFan*.15))return null;
- return{open1,open2,q1:q1*3600,q2:q2*3600,qt:qt*3600,pBranch:pb,pFan,ratio:q1/q2};
+ return{open1,open2,q1,q2,qt,pBranch:pb,pFan,ratio:q1/q2};
 }
 function suggestDamperSettings(){
  const current=captureRoom(),a=activeRoom==='1'?current:roomSnapshots[1],b=activeRoom==='2'?current:roomSnapshots[2];
@@ -842,7 +842,7 @@ function calculateFanPointAtVoltage(voltage,a,b){
   for(let i=0;i<80;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid}
   const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,maxQ=FAN_CURVE[FAN_CURVE.length-1].q,sysP=systemPressure(pb),fanP=fanPressureAtFlow(qt);
   if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-sysP)>Math.max(3,sysP*.15))return null;
-  return{voltage,q1:q1*3600,q2:q2*3600,qt:qt*3600,pressure:sysP};
+  return{voltage,q1,q2,qt,pressure:sysP};
  }finally{FAN_CURVE=oldCurve}
 }
 function fanCurvePointsForVoltage(voltage){
