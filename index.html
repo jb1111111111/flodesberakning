@@ -861,10 +861,12 @@ function suggestFanSetting(){
  }
  const points=[2,4,6,8,10].map(v=>calculateFanPointAtVoltage(v,a,b)).filter(Boolean);
  const adequate=points.find(p=>p.q1>=target1&&p.q2>=target2);
- const best=adequate||points[points.length-1];
- if(!best){el.textContent='Ingen giltig driftpunkt kunde beräknas på CK 100 C1 EC:s fläktkurva. Appen avstår från att föreslå en styrsignal eftersom beräknade flöden annars kan bli orimligt stora. Kontrollera QT och kanal-/spjällinställningar.';fanProposalVoltage=null;$('applyFan').disabled=true;return}
+ const point10=points.find(p=>p.voltage===10);
+ const best=adequate||point10||points[points.length-1];
+ if(!best||(!adequate&&!point10)){el.textContent='Ingen tillräcklig och verifierad driftpunkt kunde beräknas på fläktkurvan. Appen avstår från att föreslå en styrsignal. Kontrollera QT och kanal-/spjällinställningar.';fanProposalVoltage=null;$('applyFan').disabled=true;return}
  fanProposalVoltage=best.voltage;$('applyFan').disabled=false;
- el.innerHTML='<b>Förslag: '+best.voltage+' V'+(adequate?' – lägsta beräknade styrsignal som täcker båda rummens behov':' – 10 V ger ändå inte tillräckligt flöde')+'</b><br>'+
+ const status=adequate?' – lägsta beräknade styrsignal som täcker båda rummens behov':' – 10 V ger ändå inte tillräckligt flöde';
+ el.innerHTML='<b>Förslag: '+best.voltage+' V'+status+'</b><br>'+
   'Beräknade grenflöden: rum 1 '+best.q1.toFixed(1)+' m³/h (behov '+target1.toFixed(1)+'), rum 2 '+best.q2.toFixed(1)+' m³/h (behov '+target2.toFixed(1)+').<br>'+
   'Totalt '+best.qt.toFixed(1)+' m³/h vid uppskattat fläkttryck '+best.pressure.toFixed(0)+' Pa.<br>'+
   '<span style="color:var(--mut)">Valet utgår från rummens inställda QT och nuvarande spjäll/rör. Fläktkurva och systemmotstånd är uppskattade; kontrollera verkligt flöde efter injustering.</span>';
