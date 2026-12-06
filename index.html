@@ -253,7 +253,7 @@ function topGroups(){
 // CK 100 C1 EC-y2: approximativ avläsning av tillverkarens P-Q-diagram.
 // Q anges i m³/h och P i Pa. Kurvorna mellan diagrammets punkter interpoleras linjärt.
 const CK100_CURVES={
-  2:[[0,30],[10,20],[20,0]],
+  2:[[0,30],[18,20],[36,0]],
   4:[[0,105],[18,85],[36,45],[72,0]],
   6:[[0,230],[36,195],[72,145],[108,75],[155,0]],
   8:[[0,410],[36,365],[72,285],[108,175],[234,0]],
@@ -290,7 +290,7 @@ function updateFanCapacity(){
   const a=activeRoom==='1'?current:roomSnapshots[1];
   const b=activeRoom==='2'?current:roomSnapshots[2];
   const w=canvas.width,h=canvas.height,L=48,R=12,T=12,B=32,pw=w-L-R,ph=h-T-B;
-  const x=q=>L+q/360*pw,y=pa=>T+(380-pa)/380*ph;
+  const x=q=>L+q/400*pw,y=pa=>T+(650-pa)/650*ph;
   const css=getComputedStyle(document.documentElement),fg=css.getPropertyValue('--fg').trim()||'#222',grid=css.getPropertyValue('--grid').trim()||'#ccc';
   ctx.clearRect(0,0,w,h);
   ctx.font='10px system-ui';ctx.lineWidth=1;ctx.strokeStyle=grid;ctx.fillStyle=fg;
