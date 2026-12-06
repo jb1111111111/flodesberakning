@@ -862,6 +862,8 @@ function suggestFanSetting(){
   '<span style="color:var(--mut)">Valet utgår från rummens inställda QT och nuvarande spjäll/rör. Fläktkurva och systemmotstånd är uppskattade; kontrollera verkligt flöde efter injustering.</span>';
 }
 function applyFanSetting(){
+ // Räkna om direkt vid tillämpning så att ett gammalt förslag inte används efter ändrade behov eller rör/spjäll.
+ suggestFanSetting();
  if(fanProposalVoltage===null)return;
  $('fanVoltage').value=String(fanProposalVoltage);
  fanProposalVoltage=null;$('applyFan').disabled=true;
