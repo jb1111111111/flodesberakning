@@ -348,7 +348,12 @@ function updateFanCapacity(){
     if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid;
   }
   const pBranch=(lo+hi)/2,[q1,q2]=branchFlows(pBranch),qt=q1+q2;
-  const pMain=km*qt*qt,pFan=systemPressure(pBranch);
+  const pMain=km*qt*qt,pFan=systemPressure(pBranch),fanP=fanPressureAtFlow(qt),maxFanQ=FAN_CURVE[FAN_CURVE.length-1].q;
+  // Refuse an extrapolated/invalid intersection: flow beyond the fan curve is not a valid operating point.
+  if(!Number.isFinite(qt)||qt>maxFanQ*1.001||Math.abs(fanP-pFan)>Math.max(3,pFan*.15)){
+    el.innerHTML='<b>Ingen giltig gemensam driftpunkt hittades.</b><br><span style="color:var(--mut)">Den beräknade systemkurvan hamnar utanför fläktkurvans giltiga område eller skär den inte korrekt. Kontrollera rummens QT, kanaldiameter, längder och spjäll. Flödesvärdet visas inte eftersom det skulle vara missvisande.</span>';
+    ctx.fillStyle=fg;ctx.fillText('Ogiltig driftpunkt – kontrollera systemdata',L+8,T+18);return;
+  }
   const dp1=r1*q1+k1*q1*q1,dp2=r2*q2+k2*q2*q2;
   const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
   const status='Driftpunkt beräknad mot CK 100 C1 EC-kurvan vid '+$('fanVoltage').value+' V';
@@ -777,6 +782,8 @@ function calculateDamperPoint(open1,open2,a,b){
  let lo=0,hi=FAN_CURVE[0].p;
  for(let i=0;i<70;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>pressure(mid))lo=mid;else hi=mid}
  const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,pFan=pressure(pb);
+ const maxQ=FAN_CURVE[FAN_CURVE.length-1].q,fanP=fanPressureAtFlow(qt);
+ if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-pFan)>Math.max(3,pFan*.15))return null;
  return{open1,open2,q1:q1*3600,q2:q2*3600,qt:qt*3600,pBranch:pb,pFan,ratio:q1/q2};
 }
 function suggestDamperSettings(){
@@ -791,7 +798,7 @@ function suggestDamperSettings(){
   const score=Math.abs(Math.log(point.ratio/targetRatio));
   if(!best||score<best.score-1e-10||(Math.abs(score-best.score)<1e-10&&d1+d2>best.open1+best.open2))best={...point,score};
  }
- if(!best){el.textContent='Kunde inte hitta en fungerande fördelning med nuvarande modell och inställningar.';return}
+ if(!best){el.textContent='Ingen giltig driftpunkt på fläktkurvan hittades med nuvarande systemmotstånd. Spjällförslaget avbryts.';damperProposal=null;$('applyDampers').disabled=true;return}
  const now=calculateDamperPoint(Number($('damper1').value)||100,Number($('damper2').value)||100,a,b);
  damperProposal=best;$('applyDampers').disabled=false;
  el.innerHTML='<b>Förslag – inte tillämpat ännu</b><br>'+
@@ -833,8 +840,9 @@ function calculateFanPointAtVoltage(voltage,a,b){
   const systemPressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
   let lo=0,hi=FAN_CURVE[0].p;
   for(let i=0;i<80;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid}
-  const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2;
-  return{voltage,q1:q1*3600,q2:q2*3600,qt:qt*3600,pressure:systemPressure(pb)};
+  const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,maxQ=FAN_CURVE[FAN_CURVE.length-1].q,sysP=systemPressure(pb),fanP=fanPressureAtFlow(qt);
+  if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-sysP)>Math.max(3,sysP*.15))return null;
+  return{voltage,q1:q1*3600,q2:q2*3600,qt:qt*3600,pressure:sysP};
  }finally{FAN_CURVE=oldCurve}
 }
 function fanCurvePointsForVoltage(voltage){
@@ -854,7 +862,7 @@ function suggestFanSetting(){
  const points=[2,4,6,8,10].map(v=>calculateFanPointAtVoltage(v,a,b)).filter(Boolean);
  const adequate=points.find(p=>p.q1>=target1&&p.q2>=target2);
  const best=adequate||points[points.length-1];
- if(!best){el.textContent='Kunde inte beräkna fläktens driftpunkt.';return}
+ if(!best){el.textContent='Ingen giltig driftpunkt kunde beräknas på CK 100 C1 EC:s fläktkurva. Appen avstår från att föreslå en styrsignal eftersom beräknade flöden annars kan bli orimligt stora. Kontrollera QT och kanal-/spjällinställningar.';fanProposalVoltage=null;$('applyFan').disabled=true;return}
  fanProposalVoltage=best.voltage;$('applyFan').disabled=false;
  el.innerHTML='<b>Förslag: '+best.voltage+' V'+(adequate?' – lägsta beräknade styrsignal som täcker båda rummens behov':' – 10 V ger ändå inte tillräckligt flöde')+'</b><br>'+
   'Beräknade grenflöden: rum 1 '+best.q1.toFixed(1)+' m³/h (behov '+target1.toFixed(1)+'), rum 2 '+best.q2.toFixed(1)+' m³/h (behov '+target2.toFixed(1)+').<br>'+
