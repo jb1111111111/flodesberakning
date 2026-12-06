@@ -672,7 +672,7 @@ for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED'])$(k).oninput=redo;
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
-$('setq').onclick=()=>{if(busy)return;solve();$('QT').value=m3hToLps(gv('RV')*flowCells.length*cs*cs).toFixed(3);redo()};
+$('setq').onclick=()=>{if(busy)return;solve();$('QT').value=m3hToLps(gv('RV')*cells.length*cs*cs).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
 document.querySelectorAll('input[name=ft]').forEach(e=>e.onchange=redo);
 
