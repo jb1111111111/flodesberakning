@@ -222,7 +222,7 @@ function lows(){
 }
 const score=()=>{const L=lows();return -(.45*Math.min(L.cmin,1)+.25*Math.min(L.low,1)+.30*(1-L.dead/L.n))};
 function priorityGroups(qe){
- const groups=Array.from({length:8},()=>[]),mark=Math.max(0,gv('ML')||1.6),wt={2:$('typeN').value,3:$('typeS').value,4:$('typeW').value,5:$('typeE').value};
+ const groups=Array.from({length:8},()=>[]),mark=Math.max(0,Number.isFinite(gv('ML'))?gv('ML'):1.6),wt={2:$('typeN').value,3:$('typeS').value,4:$('typeW').value,5:$('typeE').value};
  for(const i of flowCells){const r=(i/W)|0,c=i%W,k=reg[i];let t=7;
   if(k===1){const edge=Math.min(r-nz,nz+ny-1-r,c-nz,nz+nx-1-c),corner=(r===nz||r===nz+ny-1)&&(c===nz||c===nz+nx-1);t=corner?0:edge===0?1:3}
   else{let h=0;if(k===2)h=(nz-1-r)*cs;if(k===3)h=(r-(nz+ny))*cs;if(k===4)h=(nz-1-c)*cs;if(k===5)h=(c-(nz+nx))*cs;
