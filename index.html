@@ -224,6 +224,14 @@ function solvePressureField(limit=12000){
 }
 function solve(){
  params();build();updQ();p.fill(0);
+ // En listkant ska ge en enda inloppscell, inte både vägg- och golvcell.
+ const selectedSlotCells=new Set(slotRuns().flatMap(run=>run.holes.map(h=>h.cell)));
+ const actualInlets=flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selectedSlotCells.has(i)));
+ if(selectedSlotCells.size){
+  let weightSum=0;for(const i of actualInlets)weightSum+=Math.max(.01,inletWeight[i]||1);
+  inletSource.fill(0);
+  if(weightSum>0)for(const i of actualInlets)inletSource[i]=TOT*Math.max(.01,inletWeight[i]||1)/weightSum;
+ }
  const ps=solvePressureField(12000);
  P.converged=ps.converged;P.iterations=ps.iterations;
 }
@@ -634,16 +642,21 @@ function slotRuns(){
  const assigned=new Set();
  for(const run of runs){
   const found=new Map();
-  for(let n=0;n<run.edges.length;n++){const i=run.edges[n],near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j]&&!assigned.has(j)){found.set(j,run.kind==='h'?j%W:(j/W|0));assigned.add(j)}}
+  for(const edge of run.edges){
+   const near=run.kind==='h'?[edge,edge+W]:[edge,edge+1];
+   const eligible=near.filter(j=>j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j]&&!assigned.has(j));
+   // En kant motsvarar en fysisk springrad. Välj Platonmattegolvets cell framför väggcellen.
+   const chosen=eligible.find(j=>reg[j]===1)??eligible[0];
+   if(chosen!==undefined){const pos=run.kind==='h'?chosen%W:(chosen/W|0);found.set(chosen,pos);assigned.add(chosen)}
+  }
   run.holes=Array.from(found,([cell,pos])=>({cell,pos})).sort((a,b)=>a.pos-b.pos);
  }
  return runs;
 }
 function slotFlowDistribution(){
- const result=new Map(),all=flowCells.filter(i=>inl[i]&&!snk[i]),slots=all.filter(i=>slotInlet[i]);
+ const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selectedSlotCells.has(i))),slots=all.filter(i=>selectedSlotCells.has(i));
  P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
  if(!slots.length||!all.length||!P.ok||!(P.Q>0))return result;
- const runs=slotRuns().filter(r=>r.holes.length);
  if(!runs.length)return result;
  P.slotChannelCount=runs.length;
  // Tryckfältet beräknas vid rummets inställda utsugsflöde.
@@ -670,7 +683,7 @@ function slotFlowDistribution(){
  // Vanliga tilluftspunkter saknar definierad fysisk öppningsarea i appen.
  // 2 % av cellarean behålls som uttrycklig schablon.
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
- for(const i of all)if(!slotInlet[i]){
+ for(const i of all)if(!selectedSlotCells.has(i)){
   const dp=Math.max(0,-roomPressure.get(i));
   result.set(i,Cd*ordinaryArea*Math.sqrt(2*dp/rho)*3600);
  }
