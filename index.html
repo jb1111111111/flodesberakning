@@ -150,7 +150,7 @@ function runTests(){
   pass('Trycklösaren och listkopplingen konvergerar',P.converged,`${P.iterations} iterationer totalt; vid tilluftslist upprepas tryckfält och kanalflöden tills fördelningen stabiliseras.`);
   if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
     const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,b)=>a+b,0),expected=P.Q*3600;
-    pass('Tilluftslistens flödesbalans',dist.size>0&&Math.abs(sum-expected)<=Math.max(.05,expected*.005),`Hålflöden summerar till ${sum.toFixed(2)} m³/h av ${expected.toFixed(2)} m³/h inställt.`);
+    pass('Separata listkanaler ger ändlig kapacitet',dist.size>0&&P.slotChannelCount>0&&Number.isFinite(sum)&&sum>=0&&Math.abs(sum-P.slotCapacityM3h)<1e-8,` ${P.slotChannelCount} separata kanaler; kapacitet ${sum.toFixed(3)} m³/h jämförs med behov ${expected.toFixed(3)} m³/h utan automatisk uppskalning.`);
   }else skip('Tilluftslistens flödesbalans','Ingen aktiv tilluftslist med öppningar.');
   const active=new Set(flowCells),inlets=flowCells.filter(i=>inl[i]&&!snk[i]).length;
   const hasRoute=flowCells.length>0&&inlets>0&&flowCells.some(i=>snk[i]);
@@ -223,23 +223,10 @@ function solvePressureField(limit=12000){
  return{iterations:t,converged:ok};
 }
 function solve(){
- params();build();updQ();p.fill(0);let totalIterations=0,pressureOK=true,coupledOK=true;
- if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
-  coupledOK=false;
-  for(let outer=0;outer<10;outer++){
-   const ps=solvePressureField(12000);totalIterations+=ps.iterations;pressureOK=pressureOK&&ps.converged;
-   const dist=slotFlowDistribution(),target=new Float64Array(G);let maxDelta=0;
-   if(!dist.size)break;
-   for(const i of flowCells)if(inl[i]&&!snk[i]){
-    const wanted=TOT*m3hToM3s(dist.get(i)||0)/P.Q,old=inletSource[i],delta=Math.abs(wanted-old)/Math.max(TOT/Math.max(1,cntInl()),Math.abs(wanted),1e-9);
-    maxDelta=Math.max(maxDelta,delta);target[i]=wanted;
-   }
-   if(maxDelta<.002){coupledOK=true;break}
-   for(const i of flowCells)if(inl[i]&&!snk[i])inletSource[i]=.45*inletSource[i]+.55*target[i];
-  }
-  if(!coupledOK){const ps=solvePressureField(12000);totalIterations+=ps.iterations;pressureOK=pressureOK&&ps.converged}
- }else{const ps=solvePressureField(12000);totalIterations=ps.iterations;pressureOK=ps.converged}
- P.converged=pressureOK&&coupledOK;P.iterations=totalIterations;P.slotCoupled=flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i]);
+ params();build();updQ();p.fill(0);
+ const ps=solvePressureField(12000);
+ P.converged=ps.converged;P.iterations=ps.iterations;
+ P.slotCoupled=false;
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
@@ -619,19 +606,22 @@ function updateSlotSummary(){
  let total=0,html='';
  runs.forEach((run,li)=>{
   const holes=run.holes;
-  html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment</div>';
+  html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment · separat kanal</div>';
   if(!holes.length){html+='<div>Inga aktiva öppningar på listen.</div>';return}
   holes.forEach((hole,hi)=>{const i=hole.cell,valid=distribution.has(i),q=valid?distribution.get(i):0,qlps=q/3.6;if(valid)total+=q;const value=valid?'<b>'+qlps.toFixed(3)+' l/s</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+q.toFixed(3)+' m³/h</span>':'<b style="color:#b42318">Ej beräknad</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+(activeCells.has(i)?'saknar flödesresultat':'inte ansluten till aktiv flödesväg')+'</span>';html+='<div style="display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:0 0 auto">Hål '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><span style="text-align:left;white-space:nowrap">'+value+'</span></div>'});
  });
- const count=listHoles.length,totalLps=total/3.6,allInletFlow=Array.from(distribution.values()).reduce((a,q)=>a+q,0),otherInletFlow=Math.max(0,allInletFlow-total),exhaustFlow=P.Q*3600,balanceDelta=allInletFlow-exhaustFlow,balanceOK=distribution.size>0&&activeListHoles.length===listHoles.length&&Math.abs(balanceDelta)<=Math.max(.01,exhaustFlow*.001);
+ const count=listHoles.length,totalLps=total/3.6,allCapacity=Array.from(distribution.values()).reduce((a,q)=>a+q,0),otherCapacity=Math.max(0,allCapacity-total),demand=P.Q*3600,margin=allCapacity-demand;
+ const capacityOK=distribution.size>0&&activeListHoles.length===listHoles.length&&margin>=-Math.max(.01,demand*.001);
  let reason='';
  if(!P.ok)reason='Indata för rumsberäkningen är inte giltiga.';
  else if(!(P.Q>0))reason='Inställt utsugsflöde är noll eller ogiltigt.';
  else if(!activeListHoles.length)reason='Listöppningarna ingår inte i någon aktiv, sammanhängande flödesväg mellan tilluft och utsug. Kontrollera anslutningarna och avspärrningarna.';
- else if(!distribution.size)reason='Flödesfördelningen kunde inte beräknas. Kontrollera att trycklösaren och listkopplingen konvergerar.';
+ else if(!distribution.size)reason='Flödeskapaciteten kunde inte beräknas. Kontrollera att trycklösaren konvergerar.';
  else if(activeListHoles.length!==listHoles.length)reason='En eller flera listöppningar ligger utanför den aktiva flödesvägen och får därför inget beräknat flöde.';
- const balanceHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Massbalans – tilluft mot utsug</b><div>Beräknat flöde genom listöppningar: '+total.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkter: '+otherInletFlow.toFixed(3)+' m³/h</div><div><b>All tilluft summerad: '+(allInletFlow/3.6).toFixed(3)+' l/s ('+allInletFlow.toFixed(3)+' m³/h)</b></div><div>Beräknat utsug: '+(exhaustFlow/3.6).toFixed(3)+' l/s ('+exhaustFlow.toFixed(3)+' m³/h)</div><div style="font-weight:700;color:'+(balanceOK?'#16834a':'#b42318')+'">'+(balanceOK?'✓ Tilluft och utsug är i balans.':reason||'⚠ Massbalansen kan inte godkännas; flöden saknas eller avviker.')+'</div></div>';
- $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Flöde genom listöppningar som kunnat beräknas: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+balanceHtml+html+'<div style="margin-top:6px">Per öppning visas beräknat flöde i l/s och m³/h. Ej beräknade öppningar markeras uttryckligen i stället för att visas som noll. Massbalansen jämför modellens fördelade tilluft med rummets inställda totalutsug; den är inte en separat mätning. '+(P.converged?'Kopplingen konvergerade.':'VARNING: kopplingen konvergerade inte helt; tolka flödena försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
+ else if(margin<0)reason='Otillräcklig beräknad tilluftskapacitet vid det tryck som krävs för inställt utsugsflöde. Öppningarna kan inte leverera hela behovet enligt modellen.';
+ const marginText=(margin>=0?'+':'')+margin.toFixed(3)+' m³/h ('+(margin/3.6>=0?'+':'')+(margin/3.6).toFixed(3)+' l/s)';
+ const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitetskontroll – inte framtvingad massbalans</b><div>Listöppningarnas kapacitet: '+total.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Beräknad kapacitet räcker vid kravtrycket.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
+ $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Beräknad kapacitet genom listöppningarna: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Varje sammanhängande list modelleras som en separat kanal, matad från sin första ände. Kanalhöjden är 30 mm och kanalens andra tvärsnittsmått tas från spalthöjden H. Tryckfallet genom varje kanal och varje öppning beräknas vid rummets tryckfält för inställt utsugsflöde. Flödena skalas inte upp till utsugsbehovet. Vanliga tilluftspunkter använder fortfarande en schablonarea på 2 % av cellarean. '+(P.converged?'Tryckfältet konvergerade.':'VARNING: tryckfältet konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
 }
 function slotRuns(){
  const runs=[];
@@ -652,14 +642,19 @@ function slotRuns(){
 }
 function slotFlowDistribution(){
  const result=new Map(),all=flowCells.filter(i=>inl[i]&&!snk[i]),slots=all.filter(i=>slotInlet[i]);
+ P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
  if(!slots.length||!all.length||!P.ok||!(P.Q>0))return result;
  const runs=slotRuns().filter(r=>r.holes.length);
  if(!runs.length)return result;
- // Tryckfältets relativa tryck omvandlas till Pa med samma kalibrering som rummets motstånd i två-rumsmodellen.
+ P.slotChannelCount=runs.length;
+ // Tryckfältet beräknas vid rummets inställda utsugsflöde.
+ // Inloppstrycket är atmosfärstryck (0 Pa); rumstrycket är negativt.
  const referenceQ=lpsToM3s(gv('QT')),pressureScale=1.8e-5*referenceQ/(TOT*P.Tp);
- const roomPressure=new Map();let maxRoomPressure=0;
- for(const i of all){const pr=Math.max(0,p[i]*pressureScale);roomPressure.set(i,pr);maxRoomPressure=Math.max(maxRoomPressure,pr)}
- const rho=1.2,mu=1.81e-5,Cd=.62,channelHeight=.03,channelDepth=Math.max(.001,P.D),channelArea=channelHeight*channelDepth;
+ const roomPressure=new Map();
+ for(const i of all)roomPressure.set(i,-Math.max(0,p[i]*pressureScale));
+ const rho=1.2,mu=1.81e-5,Cd=.62,channelHeight=.03;
+ // H är spalthöjden i Platonmattemodellen; D är pelardiameter och ska inte användas som kanalhöjd.
+ const channelDepth=Math.max(.001,P.H),channelArea=channelHeight*channelDepth;
  const hydraulicD=2*channelHeight*channelDepth/(channelHeight+channelDepth);
  const channelDrop=(q,length)=>{
   if(!(q>0&&length>0))return 0;
@@ -669,40 +664,37 @@ function slotFlowDistribution(){
  };
  const width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
  const holeArea=i=>Math.max(.01,inletWeight[i]||1)*.130*width;
+ // Vanliga tilluftspunkter saknar definierad fysisk öppningsarea i appen.
+ // 2 % av cellarean behålls som uttrycklig schablon.
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
- const evaluate=supply=>{
-  const flows=new Map();let sum=0;
-  // Vanliga tilluftspunkter behandlas som fria öppningar direkt mot rummet.
-  for(const i of all)if(!slotInlet[i]){
-   const q=Cd*ordinaryArea*Math.sqrt(2*Math.max(0,supply-roomPressure.get(i)||0)/rho);
-   flows.set(i,q);sum+=q;
-  }
-  // Varje list är en egen 30 mm hög kanal med matning i listens första ände.
-  for(const run of runs){
-   let guess=run.holes.map(h=>Cd*holeArea(h.cell)*Math.sqrt(2*Math.max(0,supply-(roomPressure.get(h.cell)||0))/rho));
-   for(let pass=0;pass<4;pass++){
-    let remaining=guess.reduce((a,q)=>a+q,0),channelP=supply,previous=run.holes[0].pos;
-    const next=[];
-    for(let h=0;h<run.holes.length;h++){
-     const hole=run.holes[h],i=hole.cell;
-     if(h>0)channelP=Math.max(0,channelP-channelDrop(remaining,Math.max(0,(hole.pos-previous)*cs)));
-     const q=Cd*holeArea(i)*Math.sqrt(2*Math.max(0,channelP-(roomPressure.get(i)||0))/rho);
-     next.push(q);remaining=Math.max(0,remaining-q);previous=hole.pos;
-    }
-    guess=next;
+ for(const i of all)if(!slotInlet[i]){
+  const dp=Math.max(0,-roomPressure.get(i));
+  result.set(i,Cd*ordinaryArea*Math.sqrt(2*dp/rho)*3600);
+ }
+ // Varje list är en separat kanal. Den matas från första änden vid 0 Pa.
+ // Trycket får bli negativt längs kanalen; det är kanalens tryckförlust.
+ for(const run of runs){
+  let guess=run.holes.map(()=>0);
+  for(let pass=0;pass<20;pass++){
+   let remaining=guess.reduce((a,q)=>a+q,0),channelP=0,previous=run.holes[0].pos;
+   const next=[];
+   for(let h=0;h<run.holes.length;h++){
+    const hole=run.holes[h],i=hole.cell;
+    if(h>0)channelP-=channelDrop(remaining,Math.max(0,(hole.pos-previous)*cs));
+    const dp=Math.max(0,channelP-roomPressure.get(i));
+    const q=Cd*holeArea(i)*Math.sqrt(2*dp/rho);
+    next.push(q);remaining=Math.max(0,remaining-q);previous=hole.pos;
    }
-   run.holes.forEach((hole,h)=>{flows.set(hole.cell,guess[h])});
+   let delta=0;
+   for(let h=0;h<guess.length;h++){
+    delta=Math.max(delta,Math.abs(next[h]-guess[h])/Math.max(next[h],guess[h],1e-10));
+    guess[h]=.5*guess[h]+.5*next[h];
+   }
+   if(delta<1e-5)break;
   }
-  sum=0;for(const q of flows.values())sum+=q;
-  return{flows,total:sum};
- };
- let lo=maxRoomPressure,hi=Math.max(maxRoomPressure+1,10),test=evaluate(hi);
- for(let k=0;k<30&&test.total<P.Q;k++){hi=maxRoomPressure+(hi-maxRoomPressure)*2;test=evaluate(hi)}
- if(test.total<P.Q)return result;
- for(let k=0;k<65;k++){const mid=(lo+hi)/2,v=evaluate(mid);if(v.total<P.Q)lo=mid;else hi=mid}
- const final=evaluate((lo+hi)/2);
- if(!(final.total>0))return result;
- for(const [i,q] of final.flows)result.set(i,q*P.Q/final.total*3600);
+  run.holes.forEach((hole,h)=>result.set(hole.cell,guess[h]*3600));
+ }
+ P.slotCapacityM3h=Array.from(result.values()).reduce((a,q)=>a+q,0);
  return result;
 }
 function inletFlowM3h(i){return slotFlowDistribution().get(i)||0;}
