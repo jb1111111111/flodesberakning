@@ -240,23 +240,40 @@ function solvePressureField(limit=12000){
 }
 function solve(){
  params();build();updQ();p.fill(0);
- const hasSlot=effectiveInletCells().some(i=>slotInlet[i]);
- let totalIterations=0,pressureOK=true,coupledOK=!hasSlot;
- const actual=effectiveInletCells();
- if(hasSlot){
-  for(let outer=0;outer<10;outer++){
+ const actual=effectiveInletCells(),hasInlet=actual.length>0,hasSlot=actual.some(i=>slotInlet[i]);
+ let totalIterations=0,pressureOK=true,coupledOK=!hasInlet;
+ const demandM3h=Math.max(0,P.Q*3600),solverCells=Array.from(new Set(actual.map(inletSolverCell).filter(j=>j>=0)));
+ if(hasInlet&&demandM3h>0){
+  // Koppla tryckfältet till den kapacitet inloppen faktiskt kan leverera.
+  // Källstyrkan får aldrig normaliseras upp till fullt utsugsbehov.
+  for(let outer=0;outer<32;outer++){
    p.fill(0);const ps=solvePressureField(8000);totalIterations+=ps.iterations;pressureOK=pressureOK&&ps.converged;
-   const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,q)=>a+q,0);
-   if(!(sum>0&&Number.isFinite(sum)))break;
-   let maxDelta=0;const wanted=[];
-   for(const i of actual){const j=inletSolverCell(i),q=Math.max(0,dist.get(i)||0),target=TOT*q/sum,old=inletSource[j];
-    const delta=Math.abs(target-old)/Math.max(TOT/Math.max(1,actual.length),Math.abs(target),1e-10);maxDelta=Math.max(maxDelta,delta);wanted.push([j,target]);}
-   if(maxDelta<.002){coupledOK=true;break}
-   for(const [j,target] of wanted)inletSource[j]=.5*inletSource[j]+.5*target;
+   const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,q)=>a+Math.max(0,q),0);
+   if(!Number.isFinite(sum))break;
+   const denom=Math.max(demandM3h,sum,1e-12),wantedByCell=new Map();
+   for(const i of actual){
+    const j=inletSolverCell(i),q=Math.max(0,dist.get(i)||0);
+    wantedByCell.set(j,(wantedByCell.get(j)||0)+TOT*q/denom);
+   }
+   let maxDelta=0;
+   for(const j of solverCells){
+    const target=wantedByCell.get(j)||0,old=inletSource[j];
+    const delta=Math.abs(target-old)/Math.max(TOT/Math.max(1,solverCells.length),Math.abs(target),1e-10);
+    maxDelta=Math.max(maxDelta,delta);
+   }
+   if(maxDelta<.001){coupledOK=true;break}
+   for(const j of solverCells){const target=wantedByCell.get(j)||0;inletSource[j]=.55*inletSource[j]+.45*target;}
   }
-  p.fill(0);const final=solvePressureField(8000);totalIterations+=final.iterations;pressureOK=pressureOK&&final.converged;
- }else{const ps=solvePressureField(12000);totalIterations=ps.iterations;pressureOK=ps.converged}
- P.converged=pressureOK&&coupledOK;P.iterations=totalIterations;P.slotCoupled=hasSlot;
+  p.fill(0);const final=solvePressureField(12000);totalIterations+=final.iterations;pressureOK=pressureOK&&final.converged;
+  const finalDist=slotFlowDistribution(),capacity=Array.from(finalDist.values()).reduce((a,q)=>a+Math.max(0,q),0);
+  P.actualIntakeM3h=Math.min(demandM3h,Number.isFinite(capacity)?capacity:0);
+  P.intakeShortfallM3h=Math.max(0,demandM3h-P.actualIntakeM3h);
+  P.intakeCapacityM3h=Number.isFinite(capacity)?capacity:0;
+ }else{
+  const ps=solvePressureField(12000);totalIterations=ps.iterations;pressureOK=ps.converged;
+  P.actualIntakeM3h=0;P.intakeShortfallM3h=demandM3h;P.intakeCapacityM3h=0;
+ }
+ P.converged=pressureOK&&coupledOK;P.iterations=totalIterations;P.slotCoupled=hasSlot;P.intakeLimited=P.intakeShortfallM3h>Math.max(.01,demandM3h*.001);
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
@@ -667,8 +684,8 @@ function updateSlotSummary(){
  const ordinaryDp=dpForFlow(P.Q,ordinaryArea),slotDp=dpForFlow(P.Q,slotArea);
  const fmtDp=v=>Number.isFinite(v)?v.toFixed(2)+' Pa':'–';
  const comparisonHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Jämförelse av inloppen vid samma tryck</b><div>Vanliga don: '+ordinaryCells.length+' st · antagen sammanlagd fri area '+(ordinaryArea*1e4).toFixed(2)+' cm²</div><div>Taklist: '+listHoles.length+' slitsar · beräknad sammanlagd fri area '+(slotArea*1e4).toFixed(2)+' cm²</div><div>Teoretisk kapacitet vid 1 Pa tryckfall: vanliga don '+(ordinaryAt1Pa/3.6).toFixed(2)+' l/s · taklist '+(slotAt1Pa/3.6).toFixed(2)+' l/s</div><div>Beräknat tryckfall om respektive inlopp ensamt skulle föra rummets inställda flöde ('+(P.Q*1000).toFixed(2)+' l/s): vanliga don '+fmtDp(ordinaryDp)+' · taklist '+fmtDp(slotDp)+'</div><div style="margin-top:5px;color:var(--mut)">Vanliga don använder trycket i exakt den cell där de placerats (öppningsarean är tills vidare schablonen 2 % av cellarean). Varje taklistslits behåller sin egen väggposition och kopplas därifrån till motsvarande Platonmattecell via den gemensamma luftspalten. Slitsarean beräknas som faktisk slitslängd × slitsbredd. Plenumets längsgående tryckfall är fortfarande försummat.</div></div>';
- const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitet och uppskattat driftflöde</b><div>Listöppningarnas beräknade kapacitet: '+listCapacity.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div><b>Uppskattat totalt driftflöde: '+(operatingTotal/3.6).toFixed(3)+' l/s ('+operatingTotal.toFixed(3)+' m³/h)</b></div><div>Varav genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div><div>Varav övriga tilluftspunkter: '+(operatingOther/3.6).toFixed(3)+' l/s ('+operatingOther.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Kapaciteten överstiger utsugsbehovet. Driftflödet begränsas till utsugsbehovet.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
- $('slotSummary').innerHTML=listHoles.length?(comparisonHtml+'<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+listHoles.length+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Uppskattat driftflöde genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan. Den gemensamma luftspringan bakom listen antas ha litet längsgående tryckfall och mata Platonmattan kontinuerligt längs listen. Varje hål kopplas till motsvarande golvcell vid väggkanten; lokalt sug hämtas från Platonmattans befintliga tryckfält. Hålens relativa flödesfördelning beräknas från den uppskattade kapaciteten. Driftflödet begränsas sedan till rummets utsugsbehov så att redovisad tilluft inte kan överstiga frånluften. Detta är en massbalanserad uppskattning, inte en fullständigt löst fläkt-/kanaldriftpunkt; tryckfältet och fläktkurvan behöver fortfarande kopplas ihop för att ge ett verifierat verkligt driftflöde. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):(comparisonHtml+'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.');
+ const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitet och beräknat driftflöde</b><div>Listöppningarnas beräknade kapacitet: '+listCapacity.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div><b>Beräknat tilluftsflöde efter kapacitetsbegränsning: '+(operatingTotal/3.6).toFixed(3)+' l/s ('+operatingTotal.toFixed(3)+' m³/h)</b></div><div>Varav genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div><div>Varav övriga tilluftspunkter: '+(operatingOther/3.6).toFixed(3)+' l/s ('+operatingOther.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Kapaciteten överstiger utsugsbehovet. Driftflödet begränsas till utsugsbehovet.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
+ $('slotSummary').innerHTML=listHoles.length?(comparisonHtml+'<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+listHoles.length+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Uppskattat driftflöde genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan. Varje list har ett gemensamt plenumtryck som kopplar slitsarna till Platonmattan längs hela listen. Inloppskällorna i trycklösaren begränsas nu av beräknad kapacitet: om tilluften inte räcker blir beräknat driftflöde lägre än utsugsbehovet i stället för att skalas upp artificiellt. Modellen är fortfarande en förenklad koppling: plenumets längsgående friktionsfall och verklig fri area hos vanliga don är inte uppmätta, och fläkt-/kanaldriftpunkten är inte fullständigt kopplad. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):(comparisonHtml+'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.');
 }
 function slotRuns(){
  const runs=[];
