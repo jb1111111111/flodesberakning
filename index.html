@@ -696,7 +696,7 @@ addEventListener('pointerup',()=>{
     if(r.list.length){
       if(m==='tilluftslist'){
         const v=r.list.every(([A,i])=>A===bR?tR[i]:tD[i])?0:1;
-        for(const [A,i] of r.list){(A===bR?tR:tD)[i]=v;if(v){const cellsNear=A===bR?[i+1,i+W+1]:[i,i+W];for(const j of cellsNear)if(j>=0&&j<G&&actv[j]&&!snk[j]){inl[j]=1;slotInlet[j]=1;inletWeight[j]=Math.max(.01,Number($('slotLength').value)||130)/130}}}
+        for(const [A,i] of r.list){(A===bR?tR:tD)[i]=v;if(v){const cellsNear=A===bR?[i,i+1]:[i,i+W];for(const j of cellsNear)if(j>=0&&j<G&&actv[j]&&!snk[j]){inl[j]=1;slotInlet[j]=1;inletWeight[j]=Math.max(.01,Number($('slotLength').value)||130)/130}}}
       }else{const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list){A[i]=v;(A===bR?autoBR:autoBD)[i]=0}}
       solve()
     }
