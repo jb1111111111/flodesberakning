@@ -377,14 +377,14 @@ function updateFanCapacity(){
   const k2=kDuct($('branchLength2').value,$('damper2').value);
   const km=kDuct($('mainLength').value,100);
   // Invertera Δp = Rrum·Q + Krör·Q² för respektive gren.
-  const flowAtPressure=(pa,Rr,K)=>{
+  const flowAtPressure=(pa,Rr,K,maxQ)=>{
     if(pa<=0)return 0;
-    if(K<1e-14)return pa/Rr;
-    return 2*pa/(Rr+Math.sqrt(Rr*Rr+4*K*pa));
+    const q=K<1e-14?pa/Rr:2*pa/(Rr+Math.sqrt(Rr*Rr+4*K*pa));
+    return maxQ>0?Math.min(q,maxQ):q;
   };
   const branchFlows=pb=>[
-    flowAtPressure(pb,r1,k1),
-    flowAtPressure(pb,r2,k2)
+    flowAtPressure(pb,r1,k1,a.intakeMaxM3h),
+    flowAtPressure(pb,r2,k2,b.intakeMaxM3h)
   ];
   const systemPressure=pb=>{
     const qs=branchFlows(pb),qt=qs[0]+qs[1];
@@ -683,15 +683,14 @@ function slotRuns(){
  return runs;
 }
 function slotFlowDistribution(){
- const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=effectiveInletCells(),slots=all.filter(i=>selectedSlotCells.has(i)),activeSet=new Set(flowCells);
+ const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=effectiveInletCells(),activeSet=new Set(flowCells);
  P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
- if(!slots.length||!all.length||!P.ok||!(P.Q>0))return result;
- if(!runs.length)return result;
+ if(!all.length||!P.ok||!(P.Q>0))return result;
  P.slotChannelCount=runs.length;
  // p[] är tryckfältet i den befintliga yt-/Platonmattemodellen.
  // Rummets sida används som 0 Pa referens; lokalt sug hämtas från golvcellen
  // vid respektive listsegment, inte från väggcellen där listen är ritad.
- const referenceQ=lpsToM3s(gv('QT')),pressureScale=1.8e-5*referenceQ/(TOT*P.Tp);
+ const operatingQ=P.Q,pressureScale=1.8e-5*operatingQ/(TOT*P.Tp);
  const pressurePa=new Map();
  for(const i of all){const j=selectedSlotCells.has(i)?slotPressureCell(i):i;pressurePa.set(i,activeSet.has(j)?Math.max(0,p[j]*pressureScale):0)}
  const rho=1.2,Cd=.62;
@@ -930,11 +929,21 @@ function captureRoom(){
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
  const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD),tR:Array.from(tR),tD:Array.from(tD)};
- let dpPa=0;
- // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
- const referenceQ=lpsToM3s(Number(fields.QT));
- if(P.ok&&flowCells.length&&cntInl()&&referenceQ>0){let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];dpPa=pmax*(referenceQ/TOT)*1.8e-5/P.Tp}
- return{fields,arrays,dpPa};
+ let dpPa=0,inletCapacityM3h=0;
+ // Spara rummets motstånd och inloppskapacitet vid rummets referensflöde.
+ const referenceQ=lpsToM3s(Number(fields.QT)),oldQ=P.Q;
+ if(P.ok&&flowCells.length&&cntInl()&&referenceQ>0){
+  let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];
+  dpPa=pmax*(referenceQ/TOT)*1.8e-5/P.Tp;
+  P.Q=referenceQ;
+  const capacity=slotFlowDistribution();
+  inletCapacityM3h=Array.from(capacity.values()).reduce((sum,q)=>sum+q,0);
+  P.Q=oldQ;
+ }
+ // Kapacitet växer ungefär med roten ur trycket; detta ger rummets inloppsbegränsade maxflöde.
+ const referenceM3h=lpsToM3h(Number(fields.QT));
+ const intakeMaxM3h=inletCapacityM3h>0&&referenceM3h>0?inletCapacityM3h*inletCapacityM3h/referenceM3h:0;
+ return{fields,arrays,dpPa,inletCapacityM3h,intakeMaxM3h};
 }
 function loadRoom(which){
  const snap=roomSnapshots[which];
@@ -973,8 +982,8 @@ function calculateDamperPoint(open1,open2,a,b){
  };
  const k1=kDuct($('branchLength1').value,open1),k2=kDuct($('branchLength2').value,open2);
  const km=kDuct($('mainLength').value,100);
- const flow=(pa,R,K)=>pa<=0?0:K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));
- const flows=pb=>[flow(pb,r1,k1),flow(pb,r2,k2)];
+ const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return maxQ>0?Math.min(q,maxQ):q};
+ const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
  const pressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
  let lo=0,hi=FAN_CURVE[0].p;
  for(let i=0;i<70;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>pressure(mid))lo=mid;else hi=mid}
@@ -1032,8 +1041,8 @@ function calculateFanPointAtVoltage(voltage,a,b){
    return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
   };
   const k1=kDuct($('branchLength1').value,$('damper1').value),k2=kDuct($('branchLength2').value,$('damper2').value),km=kDuct($('mainLength').value,100);
-  const flow=(pa,R,K)=>pa<=0?0:K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));
-  const flows=pb=>[flow(pb,r1,k1),flow(pb,r2,k2)];
+  const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return maxQ>0?Math.min(q,maxQ):q};
+  const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
   const systemPressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
   let lo=0,hi=FAN_CURVE[0].p;
   for(let i=0;i<80;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid}
