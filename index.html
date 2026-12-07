@@ -666,23 +666,19 @@ function slotFlowDistribution(){
   }
   // Varje list är en egen 30 mm hög kanal med matning i listens första ände.
   for(const run of runs){
-   let channelQ=0,channelP=supply,previous=run.holes[0].pos;
-   for(let h=0;h<run.holes.length;h++){
-    const hole=run.holes[h],i=hole.cell;
-    if(h>0){const distance=Math.max(0,(hole.pos-previous)*cs);channelP=Math.max(0,channelP-channelDrop(channelQ,distance))}
-    const q=Cd*holeArea(i)*Math.sqrt(2*Math.max(0,channelP-(roomPressure.get(i)||0))/rho);
-    flows.set(i,q);sum+=q;channelQ+=0; // channelQ is remaining flow downstream, updated below
-    previous=hole.pos;
+   let guess=run.holes.map(h=>Cd*holeArea(h.cell)*Math.sqrt(2*Math.max(0,supply-(roomPressure.get(h.cell)||0))/rho));
+   for(let pass=0;pass<4;pass++){
+    let remaining=guess.reduce((a,q)=>a+q,0),channelP=supply,previous=run.holes[0].pos;
+    const next=[];
+    for(let h=0;h<run.holes.length;h++){
+     const hole=run.holes[h],i=hole.cell;
+     if(h>0)channelP=Math.max(0,channelP-channelDrop(remaining,Math.max(0,(hole.pos-previous)*cs)));
+     const q=Cd*holeArea(i)*Math.sqrt(2*Math.max(0,channelP-(roomPressure.get(i)||0))/rho);
+     next.push(q);remaining=Math.max(0,remaining-q);previous=hole.pos;
+    }
+    guess=next;
    }
-   // Reconstruct downstream channel flow from the openings, then apply channel pressure loss in a second pass.
-   let remaining=0;for(const h of run.holes){remaining+=flows.get(h.cell)||0}
-   channelP=supply;previous=run.holes[0].pos;
-   for(let h=0;h<run.holes.length;h++){
-    const hole=run.holes[h],i=hole.cell;
-    if(h>0)channelP=Math.max(0,channelP-channelDrop(remaining,Math.max(0,(hole.pos-previous)*cs)));
-    const q=Cd*holeArea(i)*Math.sqrt(2*Math.max(0,channelP-(roomPressure.get(i)||0))/rho);
-    flows.set(i,q);remaining=Math.max(0,remaining-q);previous=hole.pos;
-   }
+   run.holes.forEach((hole,h)=>{flows.set(hole.cell,guess[h])});
   }
   sum=0;for(const q of flows.values())sum+=q;
   return{flows,total:sum};
