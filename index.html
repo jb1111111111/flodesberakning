@@ -588,11 +588,28 @@ function shares(){
 }
 let pv=null;
 function updateSlotSummary(){
- const slots=[];for(const i of flowCells)if(inl[i]&&slotInlet[i])slots.push(i);
  const width=Math.max(.1,Number($('slotWidth').value)||3),gap=Math.max(0,Number($('slotGap').value)||0);
- let cap=0,rows=[];const distribution=slotFlowDistribution();
- slots.forEach((i,k)=>{const q=distribution.get(i)||0;cap+=q;rows.push('<div style="display:flex;align-items:center;gap:7px;padding:4px 0;border-top:1px solid var(--grid)"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(k+1)+'</span><span style="flex:1">Öppning '+(k+1)+' · ('+((i%W)+1)+', '+(((i/W)|0)+1)+') · '+(Math.max(.01,inletWeight[i]||1)*130).toFixed(0)+' mm</span><b style="white-space:nowrap">'+q.toFixed(2)+' m³/h</b></div>')});
- $('slotSummary').innerHTML=slots.length?('<div style="font-weight:600;margin:5px 0">Tilluftslist · '+slots.length+' öppningsytor</div><div style="margin-bottom:5px">Springa '+width+' mm · material mellan öppningar '+gap+' mm · total area '+(slots.reduce((a,i)=>a+Math.max(.01,inletWeight[i]||1)*130*width,0)).toFixed(0)+' mm²</div><div style="font-size:14px;font-weight:700;margin:5px 0">Tilldelat flöde: '+cap.toFixed(1)+' m³/h</div>'+rows.join('')+'<div style="margin-top:6px">Numren i ritningen motsvarar listan. Flödet fördelas efter öppningsarea och lokalt beräknat mottryck. Det är en tryckvägd uppskattning; tilluftskanalens längsgående tryckfall och full koppling mellan springor ingår ännu inte.</div>'):'Ingen tilluftslist placerad. Välj Sätt tilluftslist och dra längs cellgränserna.';
+ const distribution=slotFlowDistribution(),runs=[];
+ // En sammanhängande horisontell eller vertikal linje blir en numrerad list.
+ const addRuns=(arr,kind)=>{
+  const edges=[];for(let i=0;i<G;i++)if(arr[i]){const r=(i/W)|0,c=i%W;edges.push({i,r,c,key:kind==='h'?r:c,pos:kind==='h'?c:r})}
+  edges.sort((a,b)=>a.key-b.key||a.pos-b.pos);
+  let run=null;
+  for(const e of edges){if(!run||run.key!==e.key||e.pos!==run.last+1){run={kind,key:e.key,last:e.pos,edges:[]};runs.push(run)}run.edges.push(e.i);run.last=e.pos}
+ };
+ addRuns(tD,'h');addRuns(tR,'v');
+ runs.sort((a,b)=>a.kind.localeCompare(b.kind)||a.key-b.key||Math.min(...a.edges)-Math.min(...b.edges));
+ let total=0,html='';
+ runs.forEach((run,li)=>{
+  const adjacent=new Set();
+  for(const i of run.edges){const near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j])adjacent.add(j)}
+  const holes=Array.from(adjacent).sort((a,b)=>run.kind==='h'?a%W-b%W:(a/W|0)-(b/W|0));
+  html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment</div>';
+  if(!holes.length){html+='<div>Inga aktiva öppningar på listen.</div>';return}
+  holes.forEach((i,hi)=>{const q=distribution.get(i)||0;total+=q;html+='<div style="display:flex;align-items:center;gap:7px;padding:3px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:1">Hål '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><b style="white-space:nowrap">'+q.toFixed(2)+' m³/h</b></div>'});
+ });
+ const count=runs.reduce((a,run)=>{for(const i of run.edges){const near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j])a.add(j)}return a},new Set()).size;
+ $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:5px 0">Redovisat flöde: '+total.toFixed(1)+' m³/h</div>'+html+'<div style="margin-top:6px">Numrering: List 1, 2 … och hål 1, 2 … på respektive list. Flödet är en tryckvägd uppskattning; kanalens längsgående tryckfall ingår ännu inte.</div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
 }
 function slotFlowDistribution(){
  const slots=flowCells.filter(i=>inl[i]&&slotInlet[i]&&!snk[i]);
