@@ -380,7 +380,7 @@ function updateFanCapacity(){
   const flowAtPressure=(pa,Rr,K,maxQ)=>{
     if(pa<=0)return 0;
     const q=K<1e-14?pa/Rr:2*pa/(Rr+Math.sqrt(Rr*Rr+4*K*pa));
-    return maxQ>0?Math.min(q,maxQ):q;
+    return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q;
   };
   const branchFlows=pb=>[
     flowAtPressure(pb,r1,k1,a.intakeMaxM3h),
@@ -982,7 +982,7 @@ function calculateDamperPoint(open1,open2,a,b){
  };
  const k1=kDuct($('branchLength1').value,open1),k2=kDuct($('branchLength2').value,open2);
  const km=kDuct($('mainLength').value,100);
- const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return maxQ>0?Math.min(q,maxQ):q};
+ const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q};
  const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
  const pressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
  let lo=0,hi=FAN_CURVE[0].p;
@@ -1041,7 +1041,7 @@ function calculateFanPointAtVoltage(voltage,a,b){
    return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
   };
   const k1=kDuct($('branchLength1').value,$('damper1').value),k2=kDuct($('branchLength2').value,$('damper2').value),km=kDuct($('mainLength').value,100);
-  const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return maxQ>0?Math.min(q,maxQ):q};
+  const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q};
   const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
   const systemPressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
   let lo=0,hi=FAN_CURVE[0].p;
