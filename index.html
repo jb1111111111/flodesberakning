@@ -772,6 +772,7 @@ function draw(){
   const lab=[[1,'Golv',nz,nz],[2,'Norr',0,nz],[3,'Söder',nz+ny,nz],[4,'Väster',nz,0],[5,'Öster',nz,nz+nx]];
   for(const [k,t,r,c] of lab)if(k===1||wo[k])g.fillText(t,c*S+3,r*S+3);
   if(pv){g.strokeStyle=mode()==='tilluftslist'?'#b87932':'#e80';g.lineWidth=mode()==='tilluftslist'?5:4;g.setLineDash([6,4]);g.beginPath();g.moveTo(pv[0][0]*S,pv[0][1]*S);g.lineTo(pv[1][0]*S,pv[1][1]*S);g.stroke();g.setLineDash([])}
+  const slotDisplayFlows=slotFlowDistribution();
   g.lineWidth=2;g.strokeStyle='#2a7';g.fillStyle='rgba(40,170,110,.35)';
   for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);
     if(!slotInlet[i]){g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
@@ -779,7 +780,14 @@ function draw(){
       const slotNo=flowCells.filter(j=>inl[j]&&slotInlet[j]).indexOf(i)+1;
       const rad=Math.max(5,Math.min(10,S*.34)),cx=c*S+S/2,cy=r*S+S/2;
       g.save();g.beginPath();g.arc(cx,cy,rad,0,Math.PI*2);g.fillStyle="#34495e";g.fill();g.lineWidth=1.5;g.strokeStyle="#fff";g.stroke();
-      g.fillStyle="#fff";g.font="bold "+Math.max(8,Math.min(11,rad*1.25))+"px system-ui";g.textAlign="center";g.textBaseline="middle";g.fillText(String(slotNo),cx,cy);g.restore();
+      g.fillStyle="#fff";g.font="bold "+Math.max(8,Math.min(11,rad*1.25))+"px system-ui";g.textAlign="center";g.textBaseline="middle";g.fillText(String(slotNo),cx,cy);
+      const q=slotDisplayFlows.get(i),value=q==null?'—':(q/3.6).toFixed(3)+' l/s';
+      g.font='bold 10px system-ui';const tw=g.measureText(value).width,pad=4,bw=tw+pad*2,bh=16;
+      let bx=cx+rad+3;if(bx+bw>c1*S-2)bx=cx-rad-3-bw;
+      let by=cy-bh/2;by=Math.max(r0*S+2,Math.min(r1*S-bh-2,by));
+      g.fillStyle='rgba(255,255,255,.94)';g.strokeStyle='#34495e';g.lineWidth=1;
+      g.beginPath();g.roundRect(bx,by,bw,bh,4);g.fill();g.stroke();
+      g.fillStyle='#17212b';g.textAlign='left';g.textBaseline='middle';g.fillText(value,bx+pad,by+bh/2);g.restore();
     }
   }
   g.strokeStyle='#d33';g.fillStyle='rgba(220,50,50,.35)';
