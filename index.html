@@ -213,7 +213,8 @@ function runTests(){
 }
 function slotPressureCell(i){
  const r=(i/W)|0,c=i%W;
- // En taklist kopplas till Platonmattans golvceller längs motsvarande väggkant.
+ // Behåll slitsens faktiska väggcell som inloppsposition; returnera endast dess
+ // fysiska mottagare på golvsidan i Platonmattan.
  if(reg[i]===2)return id(nz,c);
  if(reg[i]===3)return id(nz+ny-1,c);
  if(reg[i]===4)return id(r,nz);
@@ -659,15 +660,13 @@ function updateSlotSummary(){
  const ordinaryCells=effectiveInletCells().filter(i=>!slotInlet[i]);
  const ordinaryArea=ordinaryCells.length*cs*cs*.02;
  const slitLengthM=Math.max(10,Number($('slotLength').value)||130)/1000;
- const gapM=Math.max(0,Number($('slotGap').value)||0)/1000;
- const openFraction=slitLengthM/(slitLengthM+gapM);
- const slotArea=listHoles.reduce((sum,i)=>sum+cs*openFraction*(width/1000)*Math.max(.01,inletWeight[i]||1),0);
+ const slotArea=listHoles.reduce((sum,i)=>sum+slitLengthM*(width/1000)*Math.max(.01,inletWeight[i]||1),0);
  const flowAtOnePa=area=>.62*area*Math.sqrt(2/1.2)*3600;
  const dpForFlow=(q,area)=>area>0?.5*1.2*Math.pow(m3hToM3s(q)/(.62*area),2):Infinity;
  const ordinaryAt1Pa=flowAtOnePa(ordinaryArea),slotAt1Pa=flowAtOnePa(slotArea);
  const ordinaryDp=dpForFlow(P.Q,ordinaryArea),slotDp=dpForFlow(P.Q,slotArea);
  const fmtDp=v=>Number.isFinite(v)?v.toFixed(2)+' Pa':'–';
- const comparisonHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Jämförelse av inloppen vid samma tryck</b><div>Vanliga don: '+ordinaryCells.length+' st · antagen sammanlagd fri area '+(ordinaryArea*1e4).toFixed(2)+' cm²</div><div>Taklist: '+listHoles.length+' slitsar · beräknad sammanlagd fri area '+(slotArea*1e4).toFixed(2)+' cm²</div><div>Teoretisk kapacitet vid 1 Pa tryckfall: vanliga don '+(ordinaryAt1Pa/3.6).toFixed(2)+' l/s · taklist '+(slotAt1Pa/3.6).toFixed(2)+' l/s</div><div>Beräknat tryckfall om respektive inlopp ensamt skulle föra rummets inställda flöde ('+(P.Q*1000).toFixed(2)+' l/s): vanliga don '+fmtDp(ordinaryDp)+' · taklist '+fmtDp(slotDp)+'</div><div style="margin-top:5px;color:var(--mut)">Detta isolerar bara öppningarnas motstånd. Vanliga don använder fortfarande appens schablon 2 % cellarea; taklisten använder slitsmåtten. Modellen kopplar dessutom don till väggceller men listöppningar direkt till golvceller via den gemensamma luftspalten. Därför är den fortsatta luftvägen ännu inte helt jämförbar.</div></div>';
+ const comparisonHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Jämförelse av inloppen vid samma tryck</b><div>Vanliga don: '+ordinaryCells.length+' st · antagen sammanlagd fri area '+(ordinaryArea*1e4).toFixed(2)+' cm²</div><div>Taklist: '+listHoles.length+' slitsar · beräknad sammanlagd fri area '+(slotArea*1e4).toFixed(2)+' cm²</div><div>Teoretisk kapacitet vid 1 Pa tryckfall: vanliga don '+(ordinaryAt1Pa/3.6).toFixed(2)+' l/s · taklist '+(slotAt1Pa/3.6).toFixed(2)+' l/s</div><div>Beräknat tryckfall om respektive inlopp ensamt skulle föra rummets inställda flöde ('+(P.Q*1000).toFixed(2)+' l/s): vanliga don '+fmtDp(ordinaryDp)+' · taklist '+fmtDp(slotDp)+'</div><div style="margin-top:5px;color:var(--mut)">Vanliga don använder trycket i exakt den cell där de placerats (öppningsarean är tills vidare schablonen 2 % av cellarean). Varje taklistslits behåller sin egen väggposition och kopplas därifrån till motsvarande Platonmattecell via den gemensamma luftspalten. Slitsarean beräknas som faktisk slitslängd × slitsbredd. Plenumets längsgående tryckfall är fortfarande försummat.</div></div>';
  const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitet och uppskattat driftflöde</b><div>Listöppningarnas beräknade kapacitet: '+listCapacity.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div><b>Uppskattat totalt driftflöde: '+(operatingTotal/3.6).toFixed(3)+' l/s ('+operatingTotal.toFixed(3)+' m³/h)</b></div><div>Varav genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div><div>Varav övriga tilluftspunkter: '+(operatingOther/3.6).toFixed(3)+' l/s ('+operatingOther.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Kapaciteten överstiger utsugsbehovet. Driftflödet begränsas till utsugsbehovet.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
  $('slotSummary').innerHTML=listHoles.length?(comparisonHtml+'<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+listHoles.length+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Uppskattat driftflöde genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan. Den gemensamma luftspringan bakom listen antas ha litet längsgående tryckfall och mata Platonmattan kontinuerligt längs listen. Varje hål kopplas till motsvarande golvcell vid väggkanten; lokalt sug hämtas från Platonmattans befintliga tryckfält. Hålens relativa flödesfördelning beräknas från den uppskattade kapaciteten. Driftflödet begränsas sedan till rummets utsugsbehov så att redovisad tilluft inte kan överstiga frånluften. Detta är en massbalanserad uppskattning, inte en fullständigt löst fläkt-/kanaldriftpunkt; tryckfältet och fläktkurvan behöver fortfarande kopplas ihop för att ge ett verifierat verkligt driftflöde. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):(comparisonHtml+'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.');
 }
@@ -699,9 +698,9 @@ function slotFlowDistribution(){
  P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
  if(!all.length||!P.ok||!(P.Q>0))return result;
  P.slotChannelCount=runs.length;
- // p[] är tryckfältet i den befintliga yt-/Platonmattemodellen.
- // Rummets sida används som 0 Pa referens; lokalt sug hämtas från golvcellen
- // vid respektive listsegment, inte från väggcellen där listen är ritad.
+ // Vanliga don använder trycket i exakt den cell där användaren placerat donet.
+ // En listslits sitter i sin faktiska väggcell men matar via den gemensamma
+ // luftspringan till motsvarande Platonmattecell; därför används trycket i den golvcellen.
  const operatingQ=P.Q,pressureScale=1.8e-5*operatingQ/(TOT*P.Tp);
  const pressurePa=new Map();
  for(const i of all){const j=selectedSlotCells.has(i)?slotPressureCell(i):i;pressurePa.set(i,activeSet.has(j)?Math.max(0,p[j]*pressureScale):0)}
@@ -712,9 +711,10 @@ function slotFlowDistribution(){
  const width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
  const slitLength=Math.max(10,Number($('slotLength').value)||130)/1000;
  const materialGap=Math.max(0,Number($('slotGap').value)||0)/1000;
- const openFraction=slitLength/(slitLength+materialGap);
- // Öppningarna homogeniseras längs varje cellsegment: 130 mm öppning + 300 mm material blir rätt genomsnittlig fri area.
- const holeArea=i=>cs*openFraction*width*Math.max(.01,inletWeight[i]||1);
+ // Varje slits representeras vid sin faktiska väggcell och kopplas vidare
+ // till motsvarande Platonmattecell via slotPressureCell().
+ // Öppningsarean är den verkliga frästa längden × bredden; inletWeight skalar längden.
+ const holeArea=i=>slitLength*width*Math.max(.01,inletWeight[i]||1);
  // Vanliga tilluftspunkter saknar definierad fysisk öppningsarea i appen.
  // 2 % av cellarean behålls som uttrycklig schablon.
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
