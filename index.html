@@ -23,7 +23,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <span id="saveStatus" style="font-size:12px;color:var(--mut)">Autosparning aktiveras när du gör ändringar.</span></fieldset>
 <canvas id="c" width="640" height="640"></canvas>
 <div>
-<label><input type="radio" name="md" value="tilluft" checked> Sätt vanlig tilluft</label><label><input type="radio" name="md" value="tilluftslist"> Sätt tilluftslist</label><label><input type="radio" name="md" value="lister"> Sätt barriär/lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
+<label><input type="radio" name="md" value="tilluft" checked> Sätt vanlig tilluft</label><label><input type="radio" name="md" value="tilluftslist"> Rita tilluftslist (dra längs cellgräns)</label><label><input type="radio" name="md" value="lister"> Sätt barriär/lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
 <label>Springlängd (mm) <input id="slotLength" type="number" value="130" min="10" max="300" step="5" style="width:64px"></label><label>Springbredd (mm) <input id="slotWidth" type="number" value="3" min="0.5" max="10" step="0.5" style="width:58px"></label><label>Material mellan öppningar (mm) <input id="slotGap" type="number" value="300" min="0" max="2000" step="10" style="width:70px"></label><button id="clri">Rensa tilluft</button><div id="slotSummary" style="font-size:12px;color:var(--mut);margin:4px 0">Tilluftslisten använder ett idealiserat gemensamt luftutrymme. Klicka på celler för att placera springor.</div><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="optlists">Lister</button><button id="optflow">Optimera totalt luftflöde</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
 </div>
 <fieldset><legend>Geometri (ändring nollställer tilluft, lister och utsug)</legend>
@@ -71,7 +71,7 @@ const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
 const lpsToM3s=v=>Number(v)/1000,lpsToM3h=v=>Number(v)*3.6,m3hToM3s=v=>Number(v)/3600,m3hToLps=v=>Number(v)/3.6,m3sToLps=v=>Number(v)*1000;
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
 let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,inletWeight=null,slotInlet=null,busy=false;
-let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
+let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,tR,tD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
 const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
 const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
 const act=(r,c)=>r>=0&&c>=0&&r<Hh&&c<W&&actv[r*W+c]===1;
@@ -84,7 +84,7 @@ function init(){
   nx=a;ny=b;nz=z;W=2*nz+nx;Hh=2*nz+ny;G=W*Hh;reg=new Uint8Array(G);
   for(let r=0;r<Hh;r++)for(let q=0;q<W;q++){const iC=q>=nz&&q<nz+nx,iR=r>=nz&&r<nz+ny;
     reg[id(r,q)]=iR&&iC?1:iC&&r<nz?2:iC&&r>=nz+ny?3:iR&&q<nz?4:iR&&q>=nz+nx?5:0}
-  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);inl=new Uint8Array(G);inletWeight=new Float64Array(G);slotInlet=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
+  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);tR=new Uint8Array(G);tD=new Uint8Array(G);inl=new Uint8Array(G);inletWeight=new Float64Array(G);slotInlet=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
   kc=new Float64Array(G);vsc=new Float64Array(G);NBj=new Int32Array(G*4);NBw=new Float64Array(G*4);
   NBx=new Int8Array(G*4);NBy=new Int8Array(G*4);NBn=new Uint8Array(G);snk[id(nz,nz)]=1;
 }
@@ -633,6 +633,8 @@ function draw(){
     }
     if(bR[i]&&act(r,c+1)){g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
     if(bD[i]&&act(r+1,c)){g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
+    if(tR[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
+    if(tD[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
   }
   const mid=(i,dx,dy)=>{const [r,c]=rc(i);return[(c+.5+dx*.5)*S,(r+.5+dy*.5)*S]};
   const sm=seams();
@@ -647,7 +649,7 @@ function draw(){
   g.fillStyle=mut;g.font='11px system-ui';g.textBaseline='top';
   const lab=[[1,'Golv',nz,nz],[2,'Norr',0,nz],[3,'Söder',nz+ny,nz],[4,'Väster',nz,0],[5,'Öster',nz,nz+nx]];
   for(const [k,t,r,c] of lab)if(k===1||wo[k])g.fillText(t,c*S+3,r*S+3);
-  if(pv){g.strokeStyle='#e80';g.lineWidth=4;g.setLineDash([6,4]);g.beginPath();g.moveTo(pv[0][0]*S,pv[0][1]*S);g.lineTo(pv[1][0]*S,pv[1][1]*S);g.stroke();g.setLineDash([])}
+  if(pv){g.strokeStyle=mode()==='tilluftslist'?'#b87932':'#e80';g.lineWidth=mode()==='tilluftslist'?5:4;g.setLineDash([6,4]);g.beginPath();g.moveTo(pv[0][0]*S,pv[0][1]*S);g.lineTo(pv[1][0]*S,pv[1][1]*S);g.stroke();g.setLineDash([])}
   g.lineWidth=2;g.strokeStyle='#2a7';g.fillStyle='rgba(40,170,110,.35)';
   for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);
     if(!slotInlet[i]){g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
@@ -681,23 +683,29 @@ let down=false,val=1,last=null,vstart=null,vcur=null;
 const mode=()=>document.querySelector('input[name=md]:checked').value;
 function paint(e){const i=cellAt(e);if(i<0||i===last)return;last=i;if(snk[i])return;inl[i]=val;solve();draw()}
 cv.addEventListener('pointerdown',e=>{if(busy)return;down=true;last=null;const m=mode();
-  if(m==='lister'){vstart=vertexAt(e);vcur=vstart;pv=null}
-  else if(m==='tilluft'||m==='tilluftslist'){const i=cellAt(e);if(i>=0&&!snk[i]){if(inl[i]){inl[i]=0;inletWeight[i]=0;slotInlet[i]=0}else{inl[i]=1;inletWeight[i]=m==='tilluftslist'?Math.max(.01,Number($('slotLength').value)||130)/130:1;slotInlet[i]=m==='tilluftslist'?1:0}solve();draw()}}
+  if(m==='lister'||m==='tilluftslist'){vstart=vertexAt(e);vcur=vstart;pv=null}
+  else if(m==='tilluft'){const i=cellAt(e);if(i>=0&&!snk[i]){if(inl[i]){inl[i]=0;inletWeight[i]=0;slotInlet[i]=0}else{inl[i]=1;inletWeight[i]=m==='tilluftslist'?Math.max(.01,Number($('slotLength').value)||130)/130:1;slotInlet[i]=m==='tilluftslist'?1:0}solve();draw()}}
   else{const i=cellAt(e);if(i>=0){
     if(snk[i]){let n=0;for(const j of cells)n+=snk[j];if(n>1)snk[i]=0}else{snk[i]=1;inl[i]=0;inletWeight[i]=0;slotInlet[i]=0}
     solve();draw()}}});
-cv.addEventListener('pointermove',e=>{if(!down)return;const m=mode();if(m==='lister'&&vstart){vcur=vertexAt(e);pv=[vstart,lineEdges(vstart,vcur).end];draw()}else if(m==='tilluft')paint(e)});
+cv.addEventListener('pointermove',e=>{if(!down)return;const m=mode();if((m==='lister'||m==='tilluftslist')&&vstart){vcur=vertexAt(e);pv=[vstart,lineEdges(vstart,vcur).end];draw()}else if(m==='tilluft')paint(e)});
 addEventListener('pointerup',()=>{
   down=false;
   if(vstart){
-    const r=lineEdges(vstart,vcur);vstart=null;pv=null;
-    if(r.list.length){const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list){A[i]=v;(A===bR?autoBR:autoBD)[i]=0}solve()}
+    const m=mode(),r=lineEdges(vstart,vcur);vstart=null;pv=null;
+    if(r.list.length){
+      if(m==='tilluftslist'){
+        const v=r.list.every(([A,i])=>A===bR?tR[i]:tD[i])?0:1;
+        for(const [A,i] of r.list){(A===bR?tR:tD)[i]=v;if(v){const cellsNear=A===bR?[i+1,i+W+1]:[i,i+W];for(const j of cellsNear)if(j>=0&&j<G&&actv[j]&&!snk[j]){inl[j]=1;slotInlet[j]=1;inletWeight[j]=Math.max(.01,Number($('slotLength').value)||130)/130}}}
+      }else{const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list){A[i]=v;(A===bR?autoBR:autoBD)[i]=0}}
+      solve()
+    }
     draw();
   }
 });
 const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
 $('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);redo()};
-$('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);redo()};
+$('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);tR.fill(0);tD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
 $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimize(false,false,true);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true,false,false);$('tests').onclick=runTests;
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
@@ -769,7 +777,7 @@ function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
- const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD)};
+ const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD),tR:Array.from(tR),tD:Array.from(tD)};
  let dpPa=0;
  // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
  const referenceQ=lpsToM3s(Number(fields.QT));
@@ -788,7 +796,7 @@ function loadRoom(which){
   document.querySelector('input[name=ft][value="plast"]').checked=true;
  }
  init();refresh();
- if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;if(!snap.arrays.slotInlet)for(const i of cells)if(inl[i]&&inletWeight[i]>0&&inletWeight[i]<.999)slotInlet[i]=1;}
+ if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;if(!snap.arrays.slotInlet)for(const i of cells)if(inl[i]&&inletWeight[i]>0&&inletWeight[i]<.999)slotInlet[i]=1;}
  if(!snap){inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3)}
  activeRoom=which;
  params();solve();draw();
