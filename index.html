@@ -616,7 +616,21 @@ function draw(){
   });
   g.strokeStyle=line;g.lineWidth=3;g.lineCap='round';
   for(const i of cells){const [r,c]=rc(i);
-    if(inl[i]){g.fillStyle=slotInlet[i]?"#b36ad6":"#159b83";g.beginPath();g.arc((c+.5)*S,(r+.5)*S,Math.max(3,S*.22),0,Math.PI*2);g.fill();}
+    if(inl[i]){
+      if(slotInlet[i]){
+        // Rita tilluftslisten som en fysisk list med en mörk fräst springa.
+        const cellMm=cs*1000,slotMm=Math.max(10,Number($('slotLength').value)||130);
+        const bodyLen=Math.min(S*.96,Math.max(S*.28,(slotMm+16)/cellMm*S));
+        const bodyH=Math.max(5,S*.24),cx=(c+.5)*S,cy=(r+.5)*S;
+        g.fillStyle='#b88a58';g.strokeStyle='#76512f';g.lineWidth=1.2;
+        g.beginPath();g.roundRect(cx-bodyLen/2,cy-bodyH/2,bodyLen,bodyH,Math.min(3,bodyH/3));g.fill();g.stroke();
+        const slitLen=Math.min(bodyLen-4,Math.max(3,slotMm/cellMm*S));
+        const slitH=Math.max(1.5,Math.min(bodyH*.28,(Number($('slotWidth').value)||3)/cellMm*S));
+        g.fillStyle='#25211d';g.fillRect(cx-slitLen/2,cy-slitH/2,slitLen,slitH);
+      }else{
+        g.fillStyle='#159b83';g.beginPath();g.arc((c+.5)*S,(r+.5)*S,Math.max(3,S*.22),0,Math.PI*2);g.fill();
+      }
+    }
     if(bR[i]&&act(r,c+1)){g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
     if(bD[i]&&act(r+1,c)){g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
   }
@@ -635,7 +649,13 @@ function draw(){
   for(const [k,t,r,c] of lab)if(k===1||wo[k])g.fillText(t,c*S+3,r*S+3);
   if(pv){g.strokeStyle='#e80';g.lineWidth=4;g.setLineDash([6,4]);g.beginPath();g.moveTo(pv[0][0]*S,pv[0][1]*S);g.lineTo(pv[1][0]*S,pv[1][1]*S);g.stroke();g.setLineDash([])}
   g.lineWidth=2;g.strokeStyle='#2a7';g.fillStyle='rgba(40,170,110,.35)';
-  for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke();if(slotInlet[i]){const txt=inletFlowM3h(i).toFixed(1);g.font="bold 9px system-ui";g.textAlign="center";g.textBaseline="middle";const tw=g.measureText(txt).width+5;g.fillStyle="rgba(20,25,32,.9)";g.fillRect(c*S+S/2-tw/2,r*S+S/2-6,tw,12);g.fillStyle="#fff";g.fillText(txt,c*S+S/2,r*S+S/2)}}
+  for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);
+    if(!slotInlet[i]){g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
+    else{
+      const txt=inletFlowM3h(i).toFixed(1)+' m³/h';g.font="bold 9px system-ui";g.textAlign="center";g.textBaseline="middle";
+      const tw=g.measureText(txt).width+6;g.fillStyle="rgba(20,25,32,.9)";g.fillRect(c*S+S/2-tw/2,r*S+S*.78-6,tw,12);g.fillStyle="#fff";g.fillText(txt,c*S+S/2,r*S+S*.78);
+    }
+  }
   g.strokeStyle='#d33';g.fillStyle='rgba(220,50,50,.35)';
   let ns=0;for(const i of cells)if(snk[i]){ns++;const [r,c]=rc(i);g.fillRect(c*S+1,r*S+1,S-2,S-2);g.strokeRect(c*S+1,r*S+1,S-2,S-2)}
   let ov=0;for(let k=0;k<n;k++)if(QE[k]>=P.rv)ov++;
