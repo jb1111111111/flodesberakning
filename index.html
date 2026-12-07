@@ -618,15 +618,7 @@ function draw(){
   for(const i of cells){const [r,c]=rc(i);
     if(inl[i]){
       if(slotInlet[i]){
-        // Rita tilluftslisten som en fysisk list med en mörk fräst springa.
-        const cellMm=cs*1000,slotMm=Math.max(10,Number($('slotLength').value)||130);
-        const bodyLen=Math.min(S*.96,Math.max(S*.28,(slotMm+16)/cellMm*S));
-        const bodyH=Math.max(5,S*.24),cx=(c+.5)*S,cy=(r+.5)*S;
-        g.fillStyle='#b88a58';g.strokeStyle='#76512f';g.lineWidth=1.2;
-        g.beginPath();g.roundRect(cx-bodyLen/2,cy-bodyH/2,bodyLen,bodyH,Math.min(3,bodyH/3));g.fill();g.stroke();
-        const slitLen=Math.min(bodyLen-4,Math.max(3,slotMm/cellMm*S));
-        const slitH=Math.max(1.5,Math.min(bodyH*.28,(Number($('slotWidth').value)||3)/cellMm*S));
-        g.fillStyle='#25211d';g.fillRect(cx-slitLen/2,cy-slitH/2,slitLen,slitH);
+        // Själva listen ritas sammanhängande längs cellgränsen nedan.
       }else{
         g.fillStyle='#159b83';g.beginPath();g.arc((c+.5)*S,(r+.5)*S,Math.max(3,S*.22),0,Math.PI*2);g.fill();
       }
