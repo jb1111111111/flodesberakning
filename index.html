@@ -147,7 +147,7 @@ function runTests(){
   const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
   pass('Fläktkurvor monotona och ändliga',fanCurvesOK,'Kontrollerar flödesordning, icke-negativa tryck och ändpunkter för alla styrsignaler.');
   solve();
-  pass('Trycklösaren och listkopplingen konvergerar',P.converged,`${P.iterations} iterationer totalt; vid tilluftslist upprepas tryckfält och kanalflöden tills fördelningen stabiliseras.`);
+  pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
   if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
     const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,b)=>a+b,0),expected=P.Q*3600;
     pass('Separata listkanaler ger ändlig kapacitet',dist.size>0&&P.slotChannelCount>0&&Number.isFinite(sum)&&sum>=0&&Math.abs(sum-P.slotCapacityM3h)<1e-8,` ${P.slotChannelCount} separata kanaler; kapacitet ${sum.toFixed(3)} m³/h jämförs med behov ${expected.toFixed(3)} m³/h utan automatisk uppskalning.`);
@@ -226,7 +226,6 @@ function solve(){
  params();build();updQ();p.fill(0);
  const ps=solvePressureField(12000);
  P.converged=ps.converged;P.iterations=ps.iterations;
- P.slotCoupled=false;
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
@@ -621,7 +620,7 @@ function updateSlotSummary(){
  else if(margin<0)reason='Otillräcklig beräknad tilluftskapacitet vid det tryck som krävs för inställt utsugsflöde. Öppningarna kan inte leverera hela behovet enligt modellen.';
  const marginText=(margin>=0?'+':'')+margin.toFixed(3)+' m³/h ('+(margin/3.6>=0?'+':'')+(margin/3.6).toFixed(3)+' l/s)';
  const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitetskontroll – inte framtvingad massbalans</b><div>Listöppningarnas kapacitet: '+total.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Beräknad kapacitet räcker vid kravtrycket.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
- $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Beräknad kapacitet genom listöppningarna: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Varje sammanhängande list modelleras som en separat kanal, matad från sin första ände. Kanalhöjden är 30 mm och kanalens andra tvärsnittsmått tas från spalthöjden H. Tryckfallet genom varje kanal och varje öppning beräknas vid rummets tryckfält för inställt utsugsflöde. Flödena skalas inte upp till utsugsbehovet. Vanliga tilluftspunkter använder fortfarande en schablonarea på 2 % av cellarean. '+(P.converged?'Tryckfältet konvergerade.':'VARNING: tryckfältet konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
+ $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Beräknad kapacitet genom listöppningarna: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Varje sammanhängande list modelleras som en separat kanal, matad från sin första ände. Kanalhöjden är 30 mm och kanalens andra tvärsnittsmått tas från spalthöjden H. Slitöppningarnas fria area fördelas jämnt längs listen med andelen slitlängd/(slitlängd + material mellan öppningarna), så 130 mm öppning och 300 mm material räknas som en genomsnittlig öppningsandel. Tryckfallet genom varje kanal beräknas vid rummets tryckfält för inställt utsugsflöde. Flödena skalas inte upp till utsugsbehovet. Vanliga tilluftspunkter använder fortfarande en schablonarea på 2 % av cellarean. '+(P.converged?'Tryckfältet konvergerade.':'VARNING: tryckfältet konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
 }
 function slotRuns(){
  const runs=[];
@@ -663,7 +662,11 @@ function slotFlowDistribution(){
   return f*(length/hydraulicD)*rho*velocity*velocity/2;
  };
  const width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
- const holeArea=i=>Math.max(.01,inletWeight[i]||1)*.130*width;
+ const slitLength=Math.max(10,Number($('slotLength').value)||130)/1000;
+ const materialGap=Math.max(0,Number($('slotGap').value)||0)/1000;
+ const openFraction=slitLength/(slitLength+materialGap);
+ // Öppningarna homogeniseras längs varje cellsegment: 130 mm öppning + 300 mm material blir rätt genomsnittlig fri area.
+ const holeArea=i=>cs*openFraction*width*Math.max(.01,inletWeight[i]||1);
  // Vanliga tilluftspunkter saknar definierad fysisk öppningsarea i appen.
  // 2 % av cellarean behålls som uttrycklig schablon.
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
