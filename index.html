@@ -209,9 +209,19 @@ function runTests(){
   const failed=out.filter(x=>x.status==='FAIL').length,skipped=out.filter(x=>x.status==='SKIP').length;
   $('testresults').textContent=(failed?'TESTER MISSLYCKADES':skipped?'TESTER KLARA – VISSA HOPPADE ÖVER':'ALLA TESTER GODKÄNDA')+'\n'+out.map(x=>(x.status==='PASS'?'✓ ':x.status==='SKIP'?'– ':'✗ ')+x.name+' ['+x.status+']\n  '+x.detail).join('\n')+'\n\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
-const effectiveInletCells=()=>{const selected=new Set(slotRuns().flatMap(run=>run.holes.map(h=>h.cell)));return flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selected.has(i)))};
+function slotPressureCell(i){
+ const r=(i/W)|0,c=i%W;
+ // En taklist kopplas till Platonmattans golvceller längs motsvarande väggkant.
+ if(reg[i]===2)return id(nz,c);
+ if(reg[i]===3)return id(nz+ny-1,c);
+ if(reg[i]===4)return id(r,nz);
+ if(reg[i]===5)return id(r,nz+nx-1);
+ return -1;
+}
+const effectiveInletCells=()=>{const selected=new Set(slotRuns().flatMap(run=>run.holes.map(h=>h.cell)));return flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selected.has(i))&&(!slotInlet[i]||flowCells.includes(slotPressureCell(i))))};
+const inletSolverCell=i=>slotInlet[i]?slotPressureCell(i):i;
 const cntInl=()=>effectiveInletCells().length;
-function updQ(){const actual=effectiveInletCells();let sum=0;for(const i of actual)sum+=Math.max(.01,inletWeight[i]||1);inQ=sum?TOT/sum:1;inletSource.fill(0);for(const i of actual)inletSource[i]=Math.max(.01,inletWeight[i]||1)*inQ}
+function updQ(){const actual=effectiveInletCells();let sum=0;for(const i of actual)sum+=Math.max(.01,inletWeight[i]||1);inQ=sum?TOT/sum:1;inletSource.fill(0);for(const i of actual){const j=inletSolverCell(i);if(j>=0)inletSource[j]+=Math.max(.01,inletWeight[i]||1)*inQ}}
 function relax(n){
   let md=0;
   for(let it=0;it<n;it++){md=0;
@@ -227,8 +237,23 @@ function solvePressureField(limit=12000){
 }
 function solve(){
  params();build();updQ();p.fill(0);
- const ps=solvePressureField(12000);
- P.converged=ps.converged;P.iterations=ps.iterations;
+ const hasSlot=effectiveInletCells().some(i=>slotInlet[i]);
+ let totalIterations=0,pressureOK=true,coupledOK=!hasSlot;
+ const actual=effectiveInletCells();
+ if(hasSlot){
+  for(let outer=0;outer<10;outer++){
+   p.fill(0);const ps=solvePressureField(8000);totalIterations+=ps.iterations;pressureOK=pressureOK&&ps.converged;
+   const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,q)=>a+q,0);
+   if(!(sum>0&&Number.isFinite(sum)))break;
+   let maxDelta=0;const wanted=[];
+   for(const i of actual){const j=inletSolverCell(i),q=Math.max(0,dist.get(i)||0),target=TOT*q/sum,old=inletSource[j];
+    const delta=Math.abs(target-old)/Math.max(TOT/Math.max(1,actual.length),Math.abs(target),1e-10);maxDelta=Math.max(maxDelta,delta);wanted.push([j,target]);}
+   if(maxDelta<.002){coupledOK=true;break}
+   for(const [j,target] of wanted)inletSource[j]=.5*inletSource[j]+.5*target;
+  }
+  p.fill(0);const final=solvePressureField(8000);totalIterations+=final.iterations;pressureOK=pressureOK&&final.converged;
+ }else{const ps=solvePressureField(12000);totalIterations=ps.iterations;pressureOK=ps.converged}
+ P.converged=pressureOK&&coupledOK;P.iterations=totalIterations;P.slotCoupled=hasSlot;
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
@@ -623,7 +648,7 @@ function updateSlotSummary(){
  else if(margin<0)reason='Otillräcklig beräknad tilluftskapacitet vid det tryck som krävs för inställt utsugsflöde. Öppningarna kan inte leverera hela behovet enligt modellen.';
  const marginText=(margin>=0?'+':'')+margin.toFixed(3)+' m³/h ('+(margin/3.6>=0?'+':'')+(margin/3.6).toFixed(3)+' l/s)';
  const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitetskontroll – inte framtvingad massbalans</b><div>Listöppningarnas kapacitet: '+total.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Beräknad kapacitet räcker vid kravtrycket.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
- $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Beräknad kapacitet genom listöppningarna: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Varje list matas längs hela sträckan från en sammanhängande, öppen luftspringa. Luftspringan antas ha försumbart längsgående tryckfall och 0 Pa (atmosfärstryck); därför får alla öppningar samma matningstryck. Skillnader mellan hålen beror på rummets lokala beräknade tryck. Slitöppningarnas fria area fördelas jämnt längs listen med andelen slitlängd/(slitlängd + material mellan öppningarna), så 130 mm öppning och 300 mm material räknas som en genomsnittlig öppningsandel. Flödena skalas inte upp till utsugsbehovet. Vanliga tilluftspunkter använder fortfarande en schablonarea på 2 % av cellarean. '+(P.converged?'Tryckfältet konvergerade.':'VARNING: tryckfältet konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
+ $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Beräknad kapacitet genom listöppningarna: '+totalLps.toFixed(3)+' l/s ('+total.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan. Den gemensamma luftspringan bakom listen antas ha litet längsgående tryckfall och mata Platonmattan kontinuerligt längs listen. Varje hål kopplas därför till motsvarande golvcell vid väggkanten; lokalt sug/tryckfall hämtas från Platonmattans befintliga tryckfält. Flödesfördelningen mellan hålen återkopplas iterativt till trycklösaren. Springöppningarnas fria area fördelas jämnt med slitlängd/(slitlängd + material mellan öppningarna). Flödena skalas inte upp till utsugsbehovet. Vanliga tilluftspunkter använder fortfarande en schablonarea på 2 % av cellarean. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
 }
 function slotRuns(){
  const runs=[];
@@ -649,21 +674,21 @@ function slotRuns(){
  return runs;
 }
 function slotFlowDistribution(){
- const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selectedSlotCells.has(i))),slots=all.filter(i=>selectedSlotCells.has(i));
+ const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=effectiveInletCells(),slots=all.filter(i=>selectedSlotCells.has(i)),activeSet=new Set(flowCells);
  P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
  if(!slots.length||!all.length||!P.ok||!(P.Q>0))return result;
  if(!runs.length)return result;
  P.slotChannelCount=runs.length;
- // Tryckfältet beräknas vid rummets inställda utsugsflöde.
- // Inloppstrycket är atmosfärstryck (0 Pa); rumstrycket är negativt.
+ // p[] är tryckfältet i den befintliga yt-/Platonmattemodellen.
+ // Rummets sida används som 0 Pa referens; lokalt sug hämtas från golvcellen
+ // vid respektive listsegment, inte från väggcellen där listen är ritad.
  const referenceQ=lpsToM3s(gv('QT')),pressureScale=1.8e-5*referenceQ/(TOT*P.Tp);
- const roomPressure=new Map();
- for(const i of all)roomPressure.set(i,-Math.max(0,p[i]*pressureScale));
+ const pressurePa=new Map();
+ for(const i of all){const j=selectedSlotCells.has(i)?slotPressureCell(i):i;pressurePa.set(i,activeSet.has(j)?Math.max(0,p[j]*pressureScale):0)}
  const rho=1.2,Cd=.62;
- // Listen matas av en sammanhängande, öppen luftspringa längs hela listen.
- // Luftspringan antas ha försumbart längsgående tryckfall och hålla 0 Pa
- // (atmosfärstryck). Varje öppning får därför samma matningstryck;
- // lokala skillnader kommer endast från rummets beräknade tryck vid öppningen.
+ // Luftspringan är gemensam längs hela listen och antas ha litet eget tryckfall.
+ // Varje del av springan överför luft lokalt till motsvarande golvcell i Platonmattan;
+ // det lokala mottagartrycket kommer därmed från det befintliga tryckfältet.
  const width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
  const slitLength=Math.max(10,Number($('slotLength').value)||130)/1000;
  const materialGap=Math.max(0,Number($('slotGap').value)||0)/1000;
@@ -674,14 +699,14 @@ function slotFlowDistribution(){
  // 2 % av cellarean behålls som uttrycklig schablon.
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
  for(const i of all)if(!selectedSlotCells.has(i)){
-  const dp=Math.max(0,-roomPressure.get(i));
+  const dp=pressurePa.get(i)||0;
   result.set(i,Cd*ordinaryArea*Math.sqrt(2*dp/rho)*3600);
  }
  // Alla hål på varje list matas från samma sammanhängande luftspringa.
  // Ingen artificiell trycksänkning läggs till utifrån hålens ordningsföljd.
  for(const run of runs){
   for(const hole of run.holes){
-   const dp=Math.max(0,-roomPressure.get(hole.cell));
+   const dp=pressurePa.get(hole.cell)||0;
    const q=Cd*holeArea(hole.cell)*Math.sqrt(2*dp/rho);
    result.set(hole.cell,q*3600);
   }
