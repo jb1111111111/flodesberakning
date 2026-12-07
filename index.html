@@ -640,8 +640,8 @@ function slotRuns(){
   for(const edge of run.edges){
    const near=run.kind==='h'?[edge,edge+W]:[edge,edge+1];
    const eligible=near.filter(j=>j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j]&&!assigned.has(j));
-   // En kant motsvarar en fysisk springrad. Välj Platonmattegolvets cell framför väggcellen.
-   const chosen=eligible.find(j=>reg[j]===1)??eligible[0];
+   // Listen sitter vid taket: välj väggcellen, inte golvcellen.
+   const chosen=eligible.find(j=>reg[j]!==1)??eligible[0];
    if(chosen!==undefined){const pos=run.kind==='h'?chosen%W:(chosen/W|0);found.set(chosen,pos);assigned.add(chosen)}
   }
   run.holes=Array.from(found,([cell,pos])=>({cell,pos})).sort((a,b)=>a.pos-b.pos);
