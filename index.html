@@ -148,6 +148,9 @@ function runTests(){
   pass('Fläktkurvor monotona och ändliga',fanCurvesOK,'Kontrollerar flödesordning, icke-negativa tryck och ändpunkter för alla styrsignaler.');
   solve();
   pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
+  const sourceTotal=flowCells.reduce((sum,i)=>sum+Math.max(0,inletSource[i]||0),0),demandM3h=Math.max(0,P.Q*3600);
+  pass('Tilluften begränsas av verklig inloppskapacitet',sourceTotal<=TOT+1e-7&&P.actualIntakeM3h<=demandM3h+1e-6&&P.actualIntakeM3h<=P.intakeCapacityM3h+1e-6,'Källstyrka '+sourceTotal.toFixed(5)+' av '+TOT.toFixed(5)+'; beräknat intag '+P.actualIntakeM3h.toFixed(3)+' m³/h, kapacitet '+P.intakeCapacityM3h.toFixed(3)+' m³/h, behov '+demandM3h.toFixed(3)+' m³/h.');
+
   if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
     const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,b)=>a+b,0),expected=P.Q*3600;
     pass('Listöppningar matade från gemensam luftspringa',dist.size>0&&P.slotChannelCount>0&&Number.isFinite(sum)&&sum>=0&&Math.abs(sum-P.slotCapacityM3h)<1e-8,` ${P.slotChannelCount} listar med gemensamt plenumtryck; slitsarnas inflöde balanseras mot överföringen till Platonmattan. Kapacitet ${sum.toFixed(3)} m³/h jämförs med behov ${expected.toFixed(3)} m³/h.`);
