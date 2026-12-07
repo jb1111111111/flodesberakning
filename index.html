@@ -731,6 +731,27 @@ function draw(){
     if(tR[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
     if(tD[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
   }
+  // Numrerad etikett vid varje sammanhängande tilluftslist: horisontella till vänster, vertikala ovanför.
+  const listRuns=slotRuns();
+  listRuns.forEach((run,index)=>{
+    if(!run.edges.length)return;
+    const label='List '+(index+1),pad=5,bh=18,bw=Math.max(40,g.measureText(label).width+pad*2);
+    const first=Math.min(...run.edges.map(i=>run.kind==='h'?i%W:(i/W)|0));
+    let bx,by;
+    if(run.kind==='h'){
+      const y=(run.key+1)*S;
+      bx=first*S-bw-5;by=y-bh/2;
+    }else{
+      const x=(run.key+1)*S;
+      bx=x-bw/2;by=first*S-bh-5;
+    }
+    bx=Math.max(c0*S+2,Math.min(c1*S-bw-2,bx));
+    by=Math.max(r0*S+2,Math.min(r1*S-bh-2,by));
+    g.save();g.fillStyle='#34495e';g.strokeStyle='#fff';g.lineWidth=1;
+    g.beginPath();g.roundRect(bx,by,bw,bh,7);g.fill();g.stroke();
+    g.fillStyle='#fff';g.font='bold 10px system-ui';g.textAlign='center';g.textBaseline='middle';
+    g.fillText(label,bx+bw/2,by+bh/2);g.restore();
+  });
   const mid=(i,dx,dy)=>{const [r,c]=rc(i);return[(c+.5+dx*.5)*S,(r+.5+dy*.5)*S]};
   const sm=seams();
   g.strokeStyle='rgba(0,150,170,.35)';g.lineWidth=1;
