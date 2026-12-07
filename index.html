@@ -647,7 +647,9 @@ function draw(){
     if(!slotInlet[i]){g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
     else{
       const txt=inletFlowM3h(i).toFixed(1)+' m³/h';g.font="bold 9px system-ui";g.textAlign="center";g.textBaseline="middle";
-      const tw=g.measureText(txt).width+6;g.fillStyle="rgba(20,25,32,.9)";g.fillRect(c*S+S/2-tw/2,r*S+S*.78-6,tw,12);g.fillStyle="#fff";g.fillText(txt,c*S+S/2,r*S+S*.78);
+      const tw=g.measureText(txt).width+6,cx=c*S+S/2,cy=r*S+S*.78;
+      g.save();g.translate(cx,cy);g.rotate(-Math.PI/2);
+      g.fillStyle="rgba(20,25,32,.92)";g.fillRect(-tw/2,-6,tw,12);g.fillStyle="#fff";g.fillText(txt,0,0);g.restore();
     }
   }
   g.strokeStyle='#d33';g.fillStyle='rgba(220,50,50,.35)';
