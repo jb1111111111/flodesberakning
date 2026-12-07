@@ -70,7 +70,7 @@ const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).v
 const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
 const lpsToM3s=v=>Number(v)/1000,lpsToM3h=v=>Number(v)*3.6,m3hToM3s=v=>Number(v)/3600,m3hToLps=v=>Number(v)/3.6,m3sToLps=v=>Number(v)*1000;
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
-let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,inletWeight=null,busy=false;
+let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,inletWeight=null,slotInlet=null,busy=false;
 let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,p,inl,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
 const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
 const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
@@ -84,7 +84,7 @@ function init(){
   nx=a;ny=b;nz=z;W=2*nz+nx;Hh=2*nz+ny;G=W*Hh;reg=new Uint8Array(G);
   for(let r=0;r<Hh;r++)for(let q=0;q<W;q++){const iC=q>=nz&&q<nz+nx,iR=r>=nz&&r<nz+ny;
     reg[id(r,q)]=iR&&iC?1:iC&&r<nz?2:iC&&r>=nz+ny?3:iR&&q<nz?4:iR&&q>=nz+nx?5:0}
-  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);inl=new Uint8Array(G);inletWeight=new Float64Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
+  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);inl=new Uint8Array(G);inletWeight=new Float64Array(G);slotInlet=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
   kc=new Float64Array(G);vsc=new Float64Array(G);NBj=new Int32Array(G*4);NBw=new Float64Array(G*4);
   NBx=new Int8Array(G*4);NBy=new Int8Array(G*4);NBn=new Uint8Array(G);snk[id(nz,nz)]=1;
 }
@@ -411,7 +411,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
     const dist=new Int32Array(G).fill(-1),q=[];
     for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
     for(let hd=0;hd<q.length;hd++){const i=q[hd];for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
-    inl.fill(0);inletWeight.fill(0);
+    inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);
     for(const gp of grps){
       const sep=Math.max(1,Math.round(gp.length/2));
       const reachable=gp.filter(i=>dist[i]>=0);if(!reachable.length)continue;
@@ -588,12 +588,13 @@ function shares(){
 }
 let pv=null;
 function updateSlotSummary(){
- const slots=[];for(const i of flowCells)if(inl[i]&&(inletWeight[i]||0)<.999)slots.push(i);
+ const slots=[];for(const i of flowCells)if(inl[i]&&slotInlet[i])slots.push(i);
  const len=Math.max(1,Number($('slotLength').value)||130),width=Math.max(.1,Number($('slotWidth').value)||3),gap=Math.max(0,Number($('slotGap').value)||0);
- const area=len*width/1e6,mu=1.8e-5,rho=1.2,scale=P.ok?P.Q/TOT*mu/P.Tp:0;let cap=0;
- for(const i of slots){const dp=Math.max(0,p[i]*scale);cap+=.6*area*Math.sqrt(2*dp/rho)*3600}
- $('slotSummary').textContent=slots.length?('Tilluftslist: '+slots.length+' öppningar · '+len+' × '+width+' mm · '+gap+' mm material mellan öppningarna · sammanlagd area '+(slots.length*area*1e6).toFixed(0)+' mm². Grov öppningskapacitet vid beräknat tryck: '+cap.toFixed(1)+' m³/h. Flödet i nätverkslösaren fördelas efter springlängd; gemensam kanal antas tryckutjämnad och kanalens längsgående tryckfall modelleras ännu inte.'):'Ingen tilluftslist placerad. Välj Sätt tilluftslist och klicka på celler.';
+ const area=len*width/1e6;let cap=0,flows=[];
+ for(const i of slots){const q=inletFlowM3h(i);cap+=q;flows.push("("+((i%W)+1)+","+(((i/W)|0)+1)+"): "+q.toFixed(2)+" m³/h") }
+ $('slotSummary').textContent=slots.length?('Tilluftslist: '+slots.length+' öppningar · '+len+' × '+width+' mm · '+gap+' mm material mellan öppningarna · sammanlagd area '+(slots.length*area*1e6).toFixed(0)+' mm². Simulerat tilldelat flöde: '+cap.toFixed(1)+' m³/h. Per öppning (kolumn, rad): '+flows.join(' · ')+'. Värdena fördelas proportionellt mot springlängden i appens förenklade flödesmodell; kanalens längsgående tryckfall ingår inte.'):'Ingen tilluftslist placerad. Välj Sätt tilluftslist och klicka på celler.';
 }
+function inletFlowM3h(i){let total=0;for(const j of flowCells)if(inl[j])total+=Math.max(.01,inletWeight[j]||1);return total>0&&P.ok?P.Q*3600*Math.max(.01,inletWeight[i]||1)/total:0;}
 function draw(){
   const css=getComputedStyle(document.documentElement),line=css.getPropertyValue('--line').trim()||'#111',grid=css.getPropertyValue('--grid').trim(),mut=css.getPropertyValue('--mut').trim();
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.translate(-c0*S,-r0*S);
@@ -615,7 +616,7 @@ function draw(){
   });
   g.strokeStyle=line;g.lineWidth=3;g.lineCap='round';
   for(const i of cells){const [r,c]=rc(i);
-    if(inl[i]){g.fillStyle=inletWeight[i]<.999?"#b36ad6":"#159b83";g.beginPath();g.arc((c+.5)*S,(r+.5)*S,Math.max(3,S*.22),0,Math.PI*2);g.fill();}
+    if(inl[i]){g.fillStyle=slotInlet[i]?"#b36ad6":"#159b83";g.beginPath();g.arc((c+.5)*S,(r+.5)*S,Math.max(3,S*.22),0,Math.PI*2);g.fill();if(slotInlet[i]){const txt=inletFlowM3h(i).toFixed(1);g.font="bold 9px system-ui";g.textAlign="center";g.textBaseline="middle";const tw=g.measureText(txt).width+5;g.fillStyle="rgba(20,25,32,.88)";g.fillRect((c+.5)*S-tw/2,(r+.5)*S-6,tw,12);g.fillStyle="#fff";g.fillText(txt,(c+.5)*S,(r+.5)*S);}}
     if(bR[i]&&act(r,c+1)){g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
     if(bD[i]&&act(r+1,c)){g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
   }
@@ -661,9 +662,9 @@ const mode=()=>document.querySelector('input[name=md]:checked').value;
 function paint(e){const i=cellAt(e);if(i<0||i===last)return;last=i;if(snk[i])return;inl[i]=val;solve();draw()}
 cv.addEventListener('pointerdown',e=>{if(busy)return;down=true;last=null;const m=mode();
   if(m==='lister'){vstart=vertexAt(e);vcur=vstart;pv=null}
-  else if(m==='tilluft'||m==='tilluftslist'){const i=cellAt(e);if(i>=0&&!snk[i]){if(inl[i]){inl[i]=0;inletWeight[i]=0}else{inl[i]=1;inletWeight[i]=m==='tilluftslist'?Math.max(.01,Number($('slotLength').value)||130)/130:1}solve();draw()}}
+  else if(m==='tilluft'||m==='tilluftslist'){const i=cellAt(e);if(i>=0&&!snk[i]){if(inl[i]){inl[i]=0;inletWeight[i]=0;slotInlet[i]=0}else{inl[i]=1;inletWeight[i]=m==='tilluftslist'?Math.max(.01,Number($('slotLength').value)||130)/130:1;slotInlet[i]=m==='tilluftslist'?1:0}solve();draw()}}
   else{const i=cellAt(e);if(i>=0){
-    if(snk[i]){let n=0;for(const j of cells)n+=snk[j];if(n>1)snk[i]=0}else{snk[i]=1;inl[i]=0}
+    if(snk[i]){let n=0;for(const j of cells)n+=snk[j];if(n>1)snk[i]=0}else{snk[i]=1;inl[i]=0;inletWeight[i]=0;slotInlet[i]=0}
     solve();draw()}}});
 cv.addEventListener('pointermove',e=>{if(!down)return;const m=mode();if(m==='lister'&&vstart){vcur=vertexAt(e);pv=[vstart,lineEdges(vstart,vcur).end];draw()}else if(m==='tilluft')paint(e)});
 addEventListener('pointerup',()=>{
@@ -675,7 +676,7 @@ addEventListener('pointerup',()=>{
   }
 });
 const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
-$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);redo()};
+$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);redo()};
 $('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
 $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimize(false,false,true);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true,false,false);$('tests').onclick=runTests;
@@ -712,7 +713,7 @@ function scheduleSave(){
 function restoreProject(data){
  if(!data||data.version!==1||!data.rooms||!data.rooms[1])throw new Error('Backupfilen har fel format eller saknar rum 1.');
  restoringProject=true;
- const normalize=snap=>{if(!snap)return null;const arrays={...(snap.arrays||{})};for(const k of ['inl','inletWeight','snk','bR','bD','autoBR','autoBD'])if(arrays[k]&&!Array.isArray(arrays[k]))arrays[k]=Object.keys(arrays[k]).sort((a,b)=>Number(a)-Number(b)).map(key=>arrays[k][key]);return{...snap,arrays}};
+ const normalize=snap=>{if(!snap)return null;const arrays={...(snap.arrays||{})};for(const k of ['inl','inletWeight','slotInlet','snk','bR','bD','autoBR','autoBD'])if(arrays[k]&&!Array.isArray(arrays[k]))arrays[k]=Object.keys(arrays[k]).sort((a,b)=>Number(a)-Number(b)).map(key=>arrays[k][key]);return{...snap,arrays}};
  roomSnapshots[1]=normalize(data.rooms[1]);roomSnapshots[2]=normalize(data.rooms[2]);
  if(data.shared)for(const id_ of sharedFieldIds)if(data.shared[id_]!==undefined)$(id_).value=data.shared[id_];
  const which=data.activeRoom==='2'?'2':'1';
@@ -748,7 +749,7 @@ function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
- const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD)};
+ const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD)};
  let dpPa=0;
  // Spara rummets motstånd vid dess inställda referensflöde, oberoende av gemensamt driftflöde.
  const referenceQ=lpsToM3s(Number(fields.QT));
@@ -767,8 +768,8 @@ function loadRoom(which){
   document.querySelector('input[name=ft][value="plast"]').checked=true;
  }
  init();refresh();
- if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,snk,bR,bD,autoBR,autoBD})[k]?.length===a.length)({inl,inletWeight,snk,bR,bD,autoBR,autoBD})[k].set(a)}}
- if(!snap){inl.fill(0);inletWeight.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3)}
+ if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;}
+ if(!snap){inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3)}
  activeRoom=which;
  params();solve();draw();
  roomSnapshots[which]=captureRoom();
