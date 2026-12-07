@@ -150,7 +150,7 @@ function runTests(){
   pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
   if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
     const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,b)=>a+b,0),expected=P.Q*3600;
-    pass('Listöppningar matade från gemensam luftspringa',dist.size>0&&P.slotChannelCount>0&&Number.isFinite(sum)&&sum>=0&&Math.abs(sum-P.slotCapacityM3h)<1e-8,` ${P.slotChannelCount} listar med gemensam luftspringa; kapacitet ${sum.toFixed(3)} m³/h jämförs med behov ${expected.toFixed(3)} m³/h utan automatisk uppskalning.`);
+    pass('Listöppningar matade från gemensam luftspringa',dist.size>0&&P.slotChannelCount>0&&Number.isFinite(sum)&&sum>=0&&Math.abs(sum-P.slotCapacityM3h)<1e-8,` ${P.slotChannelCount} listar med gemensamt plenumtryck; slitsarnas inflöde balanseras mot överföringen till Platonmattan. Kapacitet ${sum.toFixed(3)} m³/h jämförs med behov ${expected.toFixed(3)} m³/h.`);
     const runs=slotRuns().filter(r=>r.edges.length),mapped=runs.reduce((n,r)=>n+r.holes.length,0),drawn=runs.reduce((n,r)=>n+r.edges.length,0);
     pass('En beräkningsöppning per listsegment',drawn===0||mapped===drawn,`${mapped} öppningsceller för ${drawn} ritade listsegment.`);
     const floorMapped=runs.every(r=>r.holes.every(h=>flowCells.includes(slotPressureCell(h.cell))));
@@ -695,40 +695,56 @@ function slotRuns(){
 }
 function slotFlowDistribution(){
  const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=effectiveInletCells(),activeSet=new Set(flowCells);
- P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;
+ P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;P.slotPlenumBalanceError=0;
  if(!all.length||!P.ok||!(P.Q>0))return result;
  P.slotChannelCount=runs.length;
  // Vanliga don använder trycket i exakt den cell där användaren placerat donet.
- // En listslits sitter i sin faktiska väggcell men matar via den gemensamma
- // luftspringan till motsvarande Platonmattecell; därför används trycket i den golvcellen.
+ // Taklistens slitsar mynnar däremot i ett gemensamt plenum bakom respektive list.
  const operatingQ=P.Q,pressureScale=1.8e-5*operatingQ/(TOT*P.Tp);
- const pressurePa=new Map();
- for(const i of all){const j=selectedSlotCells.has(i)?slotPressureCell(i):i;pressurePa.set(i,activeSet.has(j)?Math.max(0,p[j]*pressureScale):0)}
- const rho=1.2,Cd=.62;
- // Luftspringan är gemensam längs hela listen och antas ha litet eget tryckfall.
- // Varje del av springan överför luft lokalt till motsvarande golvcell i Platonmattan;
- // det lokala mottagartrycket kommer därmed från det befintliga tryckfältet.
- const width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
+ const rho=1.2,Cd=.62,width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
  const slitLength=Math.max(10,Number($('slotLength').value)||130)/1000;
- const materialGap=Math.max(0,Number($('slotGap').value)||0)/1000;
- // Varje slits representeras vid sin faktiska väggcell och kopplas vidare
- // till motsvarande Platonmattecell via slotPressureCell().
- // Öppningsarean är den verkliga frästa längden × bredden; inletWeight skalar längden.
- const holeArea=i=>slitLength*width*Math.max(.01,inletWeight[i]||1);
- // Vanliga tilluftspunkter saknar definierad fysisk öppningsarea i appen.
- // 2 % av cellarean behålls som uttrycklig schablon.
+ const pressureAt=i=>activeSet.has(i)?Math.max(0,p[i]*pressureScale):0;
  const ordinaryArea=Math.max(cs*cs*.02,1e-8);
  for(const i of all)if(!selectedSlotCells.has(i)){
-  const dp=pressurePa.get(i)||0;
+  const dp=pressureAt(i);
   result.set(i,Cd*ordinaryArea*Math.sqrt(2*dp/rho)*3600);
  }
- // Alla hål på varje list matas från samma sammanhängande luftspringa.
- // Ingen artificiell trycksänkning läggs till utifrån hålens ordningsföljd.
+ // Ett gemensamt plenumtryck löses för varje sammanhängande list.
+ // Inflöde: rum -> plenum genom slitsarna.
+ // Utflöde: plenum -> Platonmatta längs hela listens öppna kant.
+ // Överföringsarean till mattan approximeras som segmentlängd × mattans luftspaltsdjup.
  for(const run of runs){
-  for(const hole of run.holes){
-   const dp=pressurePa.get(hole.cell)||0;
-   const q=Cd*holeArea(hole.cell)*Math.sqrt(2*dp/rho);
-   result.set(hole.cell,q*3600);
+  const holes=run.holes,entries=holes.map(h=>({
+   cell:h.cell,
+   roomP:pressureAt(h.cell),
+   matP:pressureAt(slotPressureCell(h.cell)),
+   slitA:slitLength*width*Math.max(.01,inletWeight[h.cell]||1),
+   transferA:Math.max(cs,1e-6)*Math.max(P.D,1e-4)
+  }));
+  const netAt=plenumP=>{
+   let incoming=0,outgoing=0;
+   for(const e of entries){
+    incoming+=Cd*e.slitA*Math.sqrt(2*Math.max(0,e.roomP-plenumP)/rho);
+    outgoing+=Cd*e.transferA*Math.sqrt(2*Math.max(0,plenumP-e.matP)/rho);
+   }
+   return{incoming,outgoing,net:incoming-outgoing};
+  };
+  let lo=Math.min(...entries.flatMap(e=>[e.roomP,e.matP])),hi=Math.max(...entries.flatMap(e=>[e.roomP,e.matP]));
+  let flo=netAt(lo).net,fhi=netAt(hi).net,plenumP;
+  if(flo<=0)plenumP=lo;
+  else if(fhi>=0)plenumP=hi;
+  else{
+   for(let k=0;k<80;k++){
+    const mid=(lo+hi)/2;
+    if(netAt(mid).net>0)lo=mid;else hi=mid;
+   }
+   plenumP=(lo+hi)/2;
+  }
+  const balance=netAt(plenumP);
+  P.slotPlenumBalanceError=Math.max(P.slotPlenumBalanceError,Math.abs(balance.net));
+  for(const e of entries){
+   const q=Cd*e.slitA*Math.sqrt(2*Math.max(0,e.roomP-plenumP)/rho);
+   result.set(e.cell,q*3600);
   }
  }
  P.slotCapacityM3h=Array.from(result.values()).reduce((a,q)=>a+q,0);
