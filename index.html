@@ -762,7 +762,7 @@ function slotFlowDistribution(){
   let lo=0,hi=maxMatP;
   for(let k=0;k<80;k++){
    const mid=(lo+hi)/2;
-   if(netAt(mid).net>0)lo=mid;else hi=mid;
+   if(netAt(mid).net<0)lo=mid;else hi=mid;
   }
   const plenumP=(lo+hi)/2,balance=netAt(plenumP);
   P.slotPlenumBalanceError=Math.max(P.slotPlenumBalanceError,Math.abs(balance.net));
