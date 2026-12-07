@@ -615,15 +615,14 @@ function updateSlotSummary(){
  const distribution=slotFlowDistribution(),runs=slotRuns();
  let total=0,html='';
  runs.forEach((run,li)=>{
-  const adjacent=new Set();
-  for(const h of run.holes)adjacent.add(h.cell);
-  const holes=Array.from(adjacent).sort((a,b)=>run.kind==='h'?a%W-b%W:(a/W|0)-(b/W|0));
+  const holes=run.holes;
   html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment</div>';
   if(!holes.length){html+='<div>Inga aktiva öppningar på listen.</div>';return}
-  holes.forEach((i,hi)=>{const q=distribution.get(i)||0;total+=q;html+='<div style="display:flex;align-items:center;gap:7px;padding:3px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:1">Hål '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><b style="white-space:nowrap">'+q.toFixed(2)+' m³/h</b></div>'});
+  holes.forEach((hole,hi)=>{const i=hole.cell,q=distribution.get(i)||0,qlps=q/3.6;total+=q;html+='<div style="display:flex;align-items:center;gap:7px;padding:4px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:1">Hål '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><span style="text-align:right;white-space:nowrap"><b>'+qlps.toFixed(3)+' l/s</b><br><span style="font-size:11px;color:var(--mut)">'+q.toFixed(3)+' m³/h</span></span></div>'});
  });
  const count=runs.reduce((a,run)=>{for(const i of run.edges){const near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j])a.add(j)}return a},new Set()).size;
- $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:5px 0">Redovisat flöde: '+total.toFixed(1)+' m³/h</div>'+html+'<div style="margin-top:6px">Numrering: List 1, 2 … och hål 1, 2 … på respektive list. Flödet beräknas med hålens strypning och kanalens längsgående tryckfall. Kanalmodellen antar 30 mm fri höjd, Platonmatta-djupet som kanalbredd och matning från listens första ände. Rummets tryckfält och kanalmodell kopplas iterativt. '+(P.converged?'Kopplingen konvergerade.':'VARNING: kopplingen konvergerade inte helt; kör testerna och tolka flödena försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
+ const totalLps=total/3.6;
+ $('slotSummary').innerHTML=count?('<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+count+' hål</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Totalt beräknat flöde: '+totalLps.toFixed(3)+' l/s <span style="font-size:12px;color:var(--mut);font-weight:400">('+total.toFixed(3)+' m³/h)</span></div>'+html+'<div style="margin-top:6px">Per öppning visas beräknat flöde i l/s och m³/h. Detta är modellvärden, inte uppmätta eller kalibrerade värden. Flödet beräknas med hålens strypning och kanalens längsgående tryckfall. Kanalmodellen antar 30 mm fri höjd, Platonmatta-djupet som kanalbredd och matning från listens första ände. Rummets tryckfält och kanalmodell kopplas iterativt. '+(P.converged?'Kopplingen konvergerade.':'VARNING: kopplingen konvergerade inte helt; tolka flödena försiktigt.')+' </div>'):'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.';
 }
 function slotRuns(){
  const runs=[];
