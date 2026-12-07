@@ -698,7 +698,7 @@ addEventListener('pointerup',()=>{
   }
 });
 const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
-$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);redo()};
+$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);tR.fill(0);tD.fill(0);redo()};
 $('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);tR.fill(0);tD.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
 $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimize(false,false,true);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true,false,false);$('tests').onclick=runTests;
