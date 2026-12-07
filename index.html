@@ -634,9 +634,10 @@ function slotRuns(){
  };
  addRuns(tD,'h');addRuns(tR,'v');
  runs.sort((a,b)=>a.kind.localeCompare(b.kind)||a.key-b.key||Math.min(...a.edges)-Math.min(...b.edges));
+ const assigned=new Set();
  for(const run of runs){
   const found=new Map();
-  for(let n=0;n<run.edges.length;n++){const i=run.edges[n],near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j])found.set(j,run.kind==='h'?j%W:(j/W|0))}
+  for(let n=0;n<run.edges.length;n++){const i=run.edges[n],near=run.kind==='h'?[i,i+W]:[i,i+1];for(const j of near)if(j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j]&&!assigned.has(j)){found.set(j,run.kind==='h'?j%W:(j/W|0));assigned.add(j)}}
   run.holes=Array.from(found,([cell,pos])=>({cell,pos})).sort((a,b)=>a.pos-b.pos);
  }
  return runs;
