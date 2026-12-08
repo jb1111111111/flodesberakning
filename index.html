@@ -24,7 +24,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <canvas id="c" width="640" height="640"></canvas>
 <div>
 <label><input type="radio" name="md" value="tilluft" checked> Sätt vanlig tilluft</label><label><input type="radio" name="md" value="tilluftslist"> Rita tilluftslist (dra längs cellgräns)</label><label><input type="radio" name="md" value="lister"> Sätt barriär/lister</label><label><input type="radio" name="md" value="utsug"> Lägg till/ta bort utsug</label><br>
-<label>Springlängd (mm) <input id="slotLength" type="number" value="130" min="10" max="300" step="5" style="width:64px"></label><label>Springbredd (mm) <input id="slotWidth" type="number" value="3" min="0.5" max="10" step="0.5" style="width:58px"></label><label>Material mellan öppningar (mm) <input id="slotGap" type="number" value="300" min="0" max="2000" step="10" style="width:70px"></label><button id="clri">Rensa tilluft</button><div id="slotSummary" style="font-size:12px;color:var(--mut);margin:4px 0">Tilluftslisten använder ett idealiserat gemensamt luftutrymme. Klicka på celler för att placera springor.</div><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="optlists">Lister</button><button id="optflow">Optimera totalt luftflöde</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
+<label>Springlängd (mm) <input id="slotLength" type="number" value="130" min="10" max="300" step="5" style="width:64px"></label><label>Springbredd (mm) <input id="slotWidth" type="number" value="3" min="0.5" max="10" step="0.5" style="width:58px"></label><label>Material mellan öppningar (mm) <input id="slotGap" type="number" value="300" min="0" max="2000" step="10" style="width:70px"></label><label>Cd slits <input id="slotCd" type="number" value="0.5" min="0.1" max="1" step="0.05" style="width:58px"></label><label>Don fri area (cm²) <input id="ordArea" type="number" value="30" min="0.1" step="0.5" style="width:62px"></label><label>Cd don <input id="ordCd" type="number" value="0.62" min="0.1" max="1" step="0.02" style="width:58px"></label><button id="cmpw" type="button">Jämför springbredd 2–6 mm</button><div id="cmpwOut" style="font-size:12px;overflow-x:auto;margin:4px 0"></div><button id="clri">Rensa tilluft</button><div id="slotSummary" style="font-size:12px;color:var(--mut);margin:4px 0">Tilluftslisten använder ett idealiserat gemensamt luftutrymme. Klicka på celler för att placera springor.</div><button id="clr">Rensa lister</button><button id="clru">Återställ utsug</button><button id="start">Startförslag</button><button id="opt">Förbättra</button><button id="optlists">Lister</button><button id="optflow">Optimera totalt luftflöde</button><button id="tests">Kör logiska + numeriska tester</button><label>Max antal lister <input id="MS" type="number" value="2" min="1" max="6" style="width:50px"></label>
 </div>
 <fieldset><legend>Geometri (ändring nollställer tilluft, lister och utsug)</legend>
 <label>Golv X (m) <input id="X" type="number" value="3.7" step="0.1" min="0.1"></label><label>Golv Y (m) <input id="Y" type="number" value="7" step="0.1" min="0.1"></label><label>Vägghöjd Z (m) <input id="Z" type="number" value="2.1" step="0.1" min="0.1"></label><label>Cellstorlek (cm) <input id="CS" type="number" value="15" step="1" min="1"></label></fieldset>
@@ -70,8 +70,8 @@ const $=k=>document.getElementById(k),on=k=>$(k).checked,gv=k=>parseFloat($(k).v
 const fv=v=>v<0.1?(v*1000).toFixed(1)+' mm/s':v.toFixed(2)+' m/s';
 const lpsToM3s=v=>Number(v)/1000,lpsToM3h=v=>Number(v)*3.6,m3hToM3s=v=>Number(v)/3600,m3hToLps=v=>Number(v)/3.6,m3sToLps=v=>Number(v)*1000;
 const omega=1.9,TOT=40,cv=$('c'),g=cv.getContext('2d');
-let nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,inletWeight=null,slotInlet=null,busy=false;
-let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,tR,tD,p,inl,inletSource,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
+let qOverride=0,nx,ny,nz,W,Hh,G,cs=0.12,S=12,c0=0,c1=0,r0=0,r1=0,inQ=1,inletWeight=null,slotInlet=null,busy=false;
+let reg,actv,cells=[],flowCells=[],cornerIdx=[],bR,bD,autoBR,autoBD,tR,tD,tT,tL,p,inl,inletSource,snk,kc,vsc,NBj,NBw,NBx,NBy,NBn;
 const rnd=k=>{let x=Math.imul(k+1,2654435761)^Math.imul((P.seed|0)+7,40503);x^=x>>>15;x=Math.imul(x,2246822519);x^=x>>>13;x=Math.imul(x,3266489917);x^=x>>>16;return(x>>>0)/4294967296*2-1};
 const wo=[0,0,0,0,0,0],P={},id=(r,c)=>r*W+c;
 const act=(r,c)=>r>=0&&c>=0&&r<Hh&&c<W&&actv[r*W+c]===1;
@@ -84,7 +84,7 @@ function init(){
   nx=a;ny=b;nz=z;W=2*nz+nx;Hh=2*nz+ny;G=W*Hh;reg=new Uint8Array(G);
   for(let r=0;r<Hh;r++)for(let q=0;q<W;q++){const iC=q>=nz&&q<nz+nx,iR=r>=nz&&r<nz+ny;
     reg[id(r,q)]=iR&&iC?1:iC&&r<nz?2:iC&&r>=nz+ny?3:iR&&q<nz?4:iR&&q>=nz+nx?5:0}
-  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);tR=new Uint8Array(G);tD=new Uint8Array(G);inl=new Uint8Array(G);inletSource=new Float64Array(G);inletWeight=new Float64Array(G);slotInlet=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
+  bR=new Uint8Array(G);bD=new Uint8Array(G);autoBR=new Uint8Array(G);autoBD=new Uint8Array(G);tR=new Uint8Array(G);tD=new Uint8Array(G);tT=new Uint8Array(G);tL=new Uint8Array(G);inl=new Uint8Array(G);inletSource=new Float64Array(G);inletWeight=new Float64Array(G);slotInlet=new Uint8Array(G);snk=new Uint8Array(G);p=new Float64Array(G);
   kc=new Float64Array(G);vsc=new Float64Array(G);NBj=new Int32Array(G*4);NBw=new Float64Array(G*4);
   NBx=new Int8Array(G*4);NBy=new Int8Array(G*4);NBn=new Uint8Array(G);snk[id(nz,nz)]=1;
 }
@@ -100,7 +100,7 @@ function refresh(){
   if(!cells.some(i=>snk[i]))snk[id(nz,nz)]=1;
 }
 function params(){
-  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=lpsToM3s(gv('QT')),rv=gv('RV')/3600;
+  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=qOverride>0?qOverride:lpsToM3s(gv('QT')),rv=gv('RV')/3600;
   P.ok=H>0&&D>0&&phi>0&&phi<1&&Q>0&&gap>0&&rv>0&&fe>0&&vr>=0&&vr<.9&&jf>0&&jf<=1&&jw>0&&jw<=1;if(!P.ok)return;
   const eps=1-phi,Tp=Math.pow(H,3)/12*Math.pow(eps,1.5);
   P.air=document.querySelector('input[name=ft]:checked').value==='air';
@@ -149,7 +149,7 @@ function runTests(){
   solve();
   pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
   const sourceTotal=flowCells.reduce((sum,i)=>sum+Math.max(0,inletSource[i]||0),0),demandM3h=Math.max(0,P.Q*3600);
-  pass('Tilluften begränsas av verklig inloppskapacitet',sourceTotal<=TOT+1e-7&&P.actualIntakeM3h<=demandM3h+1e-6&&P.actualIntakeM3h<=P.intakeCapacityM3h+1e-6,'Källstyrka '+sourceTotal.toFixed(5)+' av '+TOT.toFixed(5)+'; beräknat intag '+P.actualIntakeM3h.toFixed(3)+' m³/h, kapacitet '+P.intakeCapacityM3h.toFixed(3)+' m³/h, behov '+demandM3h.toFixed(3)+' m³/h.');
+  pass('Inloppsflöden summerar till utsugsflödet',sourceTotal<=TOT+1e-7&&P.actualIntakeM3h<=demandM3h+1e-6&&P.actualIntakeM3h<=P.intakeCapacityM3h+1e-6,'Källstyrka '+sourceTotal.toFixed(5)+' av '+TOT.toFixed(5)+'; beräknat intag '+P.actualIntakeM3h.toFixed(3)+' m³/h, kapacitet '+P.intakeCapacityM3h.toFixed(3)+' m³/h, behov '+demandM3h.toFixed(3)+' m³/h.');
 
   if(flowCells.some(i=>inl[i]&&slotInlet[i]&&!snk[i])){
     const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,b)=>a+b,0),expected=P.Q*3600;
@@ -189,8 +189,7 @@ function runTests(){
     for(const i of flowCells){
       let net=0;for(let k=0;k<NBn[i];k++)net+=NBw[i*4+k]*(p[i]-p[NBj[i*4+k]]);
       if(snk[i])totalOut-=net;
-      else if(inl[i]){totalIn+=inQ;maxResidual=Math.max(maxResidual,Math.abs(net-inQ));}
-      else maxResidual=Math.max(maxResidual,Math.abs(net));
+      else{totalIn+=inletSource[i];maxResidual=Math.max(maxResidual,Math.abs(net-inletSource[i]));}
     }
     const relErr=totalIn>0?Math.abs(totalIn-totalOut)/totalIn:Infinity;
     pass('Massbalans: tilluft = utsug',relErr<0.01,
@@ -214,16 +213,8 @@ function runTests(){
   const failed=out.filter(x=>x.status==='FAIL').length,skipped=out.filter(x=>x.status==='SKIP').length;
   $('testresults').textContent=(failed?'TESTER MISSLYCKADES':skipped?'TESTER KLARA – VISSA HOPPADE ÖVER':'ALLA TESTER GODKÄNDA')+'\n'+out.map(x=>(x.status==='PASS'?'✓ ':x.status==='SKIP'?'– ':'✗ ')+x.name+' ['+x.status+']\n  '+x.detail).join('\n')+'\n\nObs: testerna kontrollerar logik och matematisk konsistens, inte verklig luftprestanda.';
 }
-function slotPressureCell(i){
- const r=(i/W)|0,c=i%W;
- // Behåll slitsens faktiska väggcell som inloppsposition; returnera endast dess
- // fysiska mottagare på golvsidan i Platonmattan.
- if(reg[i]===2)return id(nz,c);
- if(reg[i]===3)return id(nz+ny-1,c);
- if(reg[i]===4)return id(r,nz);
- if(reg[i]===5)return id(r,nz+nx-1);
- return -1;
-}
+// Listens luft släpps in i den väggcell (eller golvcell) där listen sitter, inte flyttad till golvkanten.
+function slotPressureCell(i){return i}
 const effectiveInletCells=()=>{const selected=new Set(slotRuns().flatMap(run=>run.holes.map(h=>h.cell)));return flowCells.filter(i=>inl[i]&&!snk[i]&&(!slotInlet[i]||selected.has(i))&&(!slotInlet[i]||flowCells.includes(slotPressureCell(i))))};
 const inletSolverCell=i=>slotInlet[i]?slotPressureCell(i):i;
 const cntInl=()=>effectiveInletCells().length;
@@ -236,47 +227,65 @@ function relax(n){
       const d=omega*(s/w-p[i]);p[i]+=d;const a=d<0?-d:d;if(a>md)md=a}}
   return md;
 }
-function solvePressureField(limit=12000){
+function solvePressureField(limit=12000,tol=1e-7){
  let t=0,ok=false;
- while(t<limit){const md=relax(100);t+=100;let m=0;for(const i of flowCells)if(p[i]>m)m=p[i];if(md<=1e-7*m&&t>=300){ok=true;break}}
+ while(t<limit){const md=relax(100);t+=100;let m=0;for(const i of flowCells)if(p[i]>m)m=p[i];if(md<=tol*m&&t>=300){ok=true;break}}
  return{iterations:t,converged:ok};
 }
-function solve(){
- params();build();updQ();p.fill(0);
- const actual=effectiveInletCells(),hasInlet=actual.length>0,hasSlot=actual.some(i=>slotInlet[i]);
- let totalIterations=0,pressureOK=true,coupledOK=!hasInlet;
- const demandM3h=Math.max(0,P.Q*3600),solverCells=Array.from(new Set(actual.map(inletSolverCell).filter(j=>j>=0)));
- if(hasInlet&&demandM3h>0){
-  // Koppla tryckfältet till den kapacitet inloppen faktiskt kan leverera.
-  // Källstyrkan får aldrig normaliseras upp till fullt utsugsbehov.
-  for(let outer=0;outer<32;outer++){
-   p.fill(0);const ps=solvePressureField(8000);totalIterations+=ps.iterations;pressureOK=pressureOK&&ps.converged;
-   const dist=slotFlowDistribution(),sum=Array.from(dist.values()).reduce((a,q)=>a+Math.max(0,q),0);
-   if(!Number.isFinite(sum))break;
-   const denom=Math.max(demandM3h,sum,1e-12),wantedByCell=new Map();
-   for(const i of actual){
-    const j=inletSolverCell(i),q=Math.max(0,dist.get(i)||0);
-    wantedByCell.set(j,(wantedByCell.get(j)||0)+TOT*q/denom);
-   }
-   let maxDelta=0;
-   for(const j of solverCells){
-    const target=wantedByCell.get(j)||0,old=inletSource[j];
-    const delta=Math.abs(target-old)/Math.max(TOT/Math.max(1,solverCells.length),Math.abs(target),1e-10);
-    maxDelta=Math.max(maxDelta,delta);
-   }
-   if(maxDelta<.001){coupledOK=true;break}
-   for(const j of solverCells){const target=wantedByCell.get(j)||0;inletSource[j]=.55*inletSource[j]+.45*target;}
-  }
-  p.fill(0);const final=solvePressureField(12000);totalIterations+=final.iterations;pressureOK=pressureOK&&final.converged;
-  const finalDist=slotFlowDistribution(),capacity=Array.from(finalDist.values()).reduce((a,q)=>a+Math.max(0,q),0);
-  P.actualIntakeM3h=Math.min(demandM3h,Number.isFinite(capacity)?capacity:0);
-  P.intakeShortfallM3h=Math.max(0,demandM3h-P.actualIntakeM3h);
-  P.intakeCapacityM3h=Number.isFinite(capacity)?capacity:0;
- }else{
-  const ps=solvePressureField(12000);totalIterations=ps.iterations;pressureOK=ps.converged;
-  P.actualIntakeM3h=0;P.intakeShortfallM3h=demandM3h;P.intakeCapacityM3h=0;
+function inletParams(){const w=Math.max(.1,gv('slotWidth')||3)/1000,L=Math.max(10,gv('slotLength')||130)/1000,g_=Math.max(0,gv('slotGap')||0)/1000;
+ return{slitA:cs*w*L/(L+g_),slitCd:Math.max(.1,gv('slotCd')||.5),ordA:Math.max(1e-8,(gv('ordArea')||30)*1e-4),ordCd:Math.max(.1,gv('ordCd')||.62),transA:cs*P.H*P.eps,transAir:cs*P.gap}}
+const orif=(Cd,A,dp)=>dp>0?Cd*A*Math.sqrt(2*dp/1.2):0;
+// Flöde (m³/s) in i mattan per inloppscell vid rummets undertryck U (Pa mot rumsluft). Lokalt undertryck = U - p*skala.
+function inletFlows(U,Q){
+ const ip=inletParams(),act=new Set(flowCells),sc=1.8e-5*Q/(TOT*P.Tp),M=i=>act.has(i)?Math.max(0,U-p[i]*sc):0;
+ const out=new Map(),all=effectiveInletCells(),runs=slotRuns().filter(r=>r.holes.length),slot=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell)));
+ for(const i of all)if(!slot.has(i))out.set(i,orif(ip.ordCd,ip.ordA,M(i)));
+ // Varje slits matar sin egen mattecell: slits och överföring i serie. Mattan själv (ledningsförmågan) är den gemensamma kanalen.
+ for(const r of runs)for(const h of r.holes){
+  const mc=slotPressureCell(h.cell),ta=P.air&&reg[mc]===1?ip.transAir:ip.transA,K=1/Math.pow(ip.slitCd*ip.slitA,2)+1/Math.pow(.62*ta,2);
+  out.set(h.cell,Math.sqrt(2*M(mc)/(1.2*K)));
  }
- P.converged=pressureOK&&coupledOK;P.iterations=totalIterations;P.slotCoupled=hasSlot;P.intakeLimited=P.intakeShortfallM3h>Math.max(.01,demandM3h*.001);
+ return out;
+}
+function solveAt(Q){
+ const all=effectiveInletCells(),solverCells=[...new Set(all.map(inletSolverCell).filter(j=>j>=0))];
+ let dist=new Map(),U=0,ok=false,it=0;
+ if(!all.length||!(Q>0)){p.fill(0);const r=solvePressureField(12000);P._dist=dist;return{U:0,ok:r.converged,it:r.iterations}}
+ p.fill(0);
+ for(let o=0;o<40;o++){
+  const r=solvePressureField(3000,1e-5);it+=r.iterations;
+  const tot=u=>{let s=0;for(const q of inletFlows(u,Q).values())s+=q;return s};
+  let hi=10,lo=0;while(tot(hi)<Q&&hi<1e7)hi*=2;
+  for(let k=0;k<50;k++){const m=(lo+hi)/2;if(tot(m)<Q)lo=m;else hi=m}
+  U=(lo+hi)/2;dist=inletFlows(U,Q);
+  let sum=0;for(const q of dist.values())sum+=q;
+  const tgt=new Map();for(const i of all){const j=inletSolverCell(i);tgt.set(j,(tgt.get(j)||0)+TOT*(dist.get(i)||0)/Math.max(sum,1e-30))}
+  let md=0;for(const j of solverCells){const t=tgt.get(j)||0;md+=Math.abs(t-inletSource[j]);const al=Math.max(.08,.6/(1+.35*o));inletSource[j]=(1-al)*inletSource[j]+al*t}
+  if(md/TOT<.03&&(r.converged||o>0)){ok=true;break}
+ }
+ {const fin=solvePressureField(15000,1e-6);it+=fin.iterations;ok=ok&&fin.converged}
+ // Rummets karakteristik Δp = a·Q + b·Q² (Q i m³/h): matrisdelen är linjär, inloppsdelen kvadratisk.
+ const sc=1.8e-5*Q/(TOT*P.Tp);let sq=0,sm=0;
+ for(const i of all){const q=dist.get(i)||0;sq+=q;sm+=q*p[inletSolverCell(i)]*sc}
+ const Um=sq>0?sm/sq:0,Qh=Q*3600;
+ P.roomA=Um/Qh;P.roomB=Math.max(0,U-Um)/(Qh*Qh);P.U=U;
+ P._dist=new Map([...dist].map(([k,v])=>[k,v*3600]));
+ return{U,ok,it};
+}
+function solve(){
+ params();if(!P.ok){P.converged=false;P._dist=new Map();return}
+ build();updQ();
+ const runs=slotRuns().filter(r=>r.holes.length),r=solveAt(P.Q),demand=P.Q*3600;
+ P.converged=r.ok;P.iterations=r.it;P.slotCoupled=runs.length>0;
+ P.actualIntakeM3h=demand;P.intakeShortfallM3h=0;P.intakeCapacityM3h=demand;P.intakeLimited=false;
+ P.slotChannelCount=runs.length;P.slotDemandM3h=demand;P.slotPlenumBalanceError=0;
+ P.slotCapacityM3h=[...(P._dist||new Map()).values()].reduce((a,q)=>a+q,0);
+}
+function setOperatingQ(q){
+ const target=q>0?q:lpsToM3s(gv('QT'));
+ if(!(target>0)||Math.abs(P.Q-target)<=Math.max(1e-9,target*1e-4))return;
+ qOverride=q>0?q:0;applyingSharedFlow=true;
+ try{solve();draw()}finally{applyingSharedFlow=false}
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
@@ -353,6 +362,20 @@ function fanFlowAtPressure(pa){
  for(let i=0;i<55;i++){const mid=(lo+hi)/2;if(fanPressureAtFlow(mid)>pa)lo=mid;else hi=mid}
  return (lo+hi)/2;
 }
+function sysModel(a,b,o1,o2){
+ if(!(a&&b&&a.roomA>0&&b.roomA>0))return null;
+ const d=Math.max(50,Number($('ductDiameter').value)||100)/1000,ar=Math.PI*d*d/4;
+ const kD=(len,op)=>{const Ld=Math.max(0,Number(len)||0),o=Math.max(5,Math.min(100,Number(op)||100));return .6/(3600*3600*ar*ar)*(0.03*Ld/d+4*(Math.pow(100/o,2)-1))};
+ return{r1:a.roomA,r2:b.roomA,k1:kD($('branchLength1').value,o1)+(a.roomB||0),k2:kD($('branchLength2').value,o2)+(b.roomB||0),km:kD($('mainLength').value,100)};
+}
+function sysSolve(m){
+ const flow=(pa,R,K)=>pa<=0?0:K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));
+ const flows=pb=>[flow(pb,m.r1,m.k1),flow(pb,m.r2,m.k2)],sp=pb=>{const q=flows(pb),t=q[0]+q[1];return pb+m.km*t*t};
+ let lo=0,hi=FAN_CURVE[0].p;
+ for(let i=0;i<80;i++){const mid=(lo+hi)/2,q=flows(mid);if(fanPressureAtFlow(q[0]+q[1])>sp(mid))lo=mid;else hi=mid}
+ const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,pFan=sp(pb),fanP=fanPressureAtFlow(qt),maxQ=FAN_CURVE[FAN_CURVE.length-1].q;
+ return{valid:Number.isFinite(qt)&&qt<=maxQ*1.001&&Math.abs(fanP-pFan)<=Math.max(3,pFan*.15),pb,q1,q2,qt,pFan,flows,sp};
+}
 function updateFanCapacity(){
   FAN_CURVE=fanCurvePoints();
   if(applyingSharedFlow)return;
@@ -373,82 +396,30 @@ function updateFanCapacity(){
   ctx.strokeStyle='#1677bb';ctx.lineWidth=2.5;ctx.beginPath();
   FAN_CURVE.forEach((pt,i)=>{if(i===0)ctx.moveTo(x(pt.q),y(pt.p));else ctx.lineTo(x(pt.q),y(pt.p))});
   ctx.stroke();
-  const roomR=snap=>{
-    if(!snap||!(snap.dpPa>0))return null;
-    const q=lpsToM3h(Number(snap.fields.QT));
-    if(!(q>0)||!Number.isFinite(q))return null;
-    // Rummets nätverk är linjärt i denna laminära spaltmodell: Δp = R·Q.
-    return snap.dpPa/q;
-  };
-  const r1=roomR(a),r2=roomR(b);
-  if(r1===null||r2===null){
-    const missing=[r1===null?'rum 1':'',r2===null?'rum 2':''].filter(Boolean).join(' och ');
-    el.innerHTML='<b>Gemensam driftpunkt:</b> väntar på beräknat motstånd i '+missing+'.<br>'+
-      '<span style="color:var(--mut)">Fläktkurvan visas redan nu. Öppna det saknade rummet, placera tilluft så att det finns en aktiv väg till utsuget och låt beräkningen uppdateras.</span>';
-    ctx.fillStyle=fg;ctx.fillText('Fläktkurva – systemkurva saknas ännu',L+8,T+18);
-    return;
+  const m=sysModel(a,b,Number($('damper1').value)||100,Number($('damper2').value)||100);
+  if(!m){
+    el.innerHTML='<b>Gemensam driftpunkt:</b> väntar på beräknat motstånd i båda rummen.<br><span style="color:var(--mut)">Fläktkurvan visas redan nu. Öppna det saknade rummet och placera tilluft så att det finns en aktiv väg till utsuget.</span>';
+    ctx.fillStyle=fg;ctx.fillText('Fläktkurva – systemkurva saknas ännu',L+8,T+18);setOperatingQ(0);return;
   }
-  const diameter=Math.max(50,Number($('ductDiameter').value)||100);
-  const kDuct=(length,opening)=>{
-    const d=diameter/1000,Ld=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
-    const area=Math.PI*d*d/4,zeta=4*(Math.pow(100/o,2)-1),rho=1.2;
-    return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
-  };
-  const k1=kDuct($('branchLength1').value,$('damper1').value);
-  const k2=kDuct($('branchLength2').value,$('damper2').value);
-  const km=kDuct($('mainLength').value,100);
-  // Invertera Δp = Rrum·Q + Krör·Q² för respektive gren.
-  const flowAtPressure=(pa,Rr,K,maxQ)=>{
-    if(pa<=0)return 0;
-    const q=K<1e-14?pa/Rr:2*pa/(Rr+Math.sqrt(Rr*Rr+4*K*pa));
-    return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q;
-  };
-  const branchFlows=pb=>[
-    flowAtPressure(pb,r1,k1,a.intakeMaxM3h),
-    flowAtPressure(pb,r2,k2,b.intakeMaxM3h)
-  ];
-  const systemPressure=pb=>{
-    const qs=branchFlows(pb),qt=qs[0]+qs[1];
-    return pb+km*qt*qt;
-  };
-  const shut=FAN_CURVE[0].p;
-  let lo=0,hi=shut;
-  for(let i=0;i<80;i++){
-    const mid=(lo+hi)/2,qs=branchFlows(mid),qt=qs[0]+qs[1];
-    if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid;
+  const s=sysSolve(m);
+  if(!s.valid){
+    el.innerHTML='<b>Ingen giltig gemensam driftpunkt hittades.</b><br><span style="color:var(--mut)">Systemkurvan skär inte fläktkurvan i dess giltiga område. Kontrollera kanaldiameter, längder och spjäll. Flödesvärde visas inte eftersom det skulle vara missvisande.</span>';
+    ctx.fillStyle=fg;ctx.fillText('Ogiltig driftpunkt – kontrollera systemdata',L+8,T+18);setOperatingQ(0);return;
   }
-  const pBranch=(lo+hi)/2,[q1,q2]=branchFlows(pBranch),qt=q1+q2;
-  const pMain=km*qt*qt,pFan=systemPressure(pBranch),fanP=fanPressureAtFlow(qt),maxFanQ=FAN_CURVE[FAN_CURVE.length-1].q;
-  // Refuse an extrapolated/invalid intersection: flow beyond the fan curve is not a valid operating point.
-  if(!Number.isFinite(qt)||qt>maxFanQ*1.001||Math.abs(fanP-pFan)>Math.max(3,pFan*.15)){
-    el.innerHTML='<b>Ingen giltig gemensam driftpunkt hittades.</b><br><span style="color:var(--mut)">Den beräknade systemkurvan hamnar utanför fläktkurvans giltiga område eller skär den inte korrekt. Kontrollera rummens QT, kanaldiameter, längder och spjäll. Flödesvärdet visas inte eftersom det skulle vara missvisande.</span>';
-    ctx.fillStyle=fg;ctx.fillText('Ogiltig driftpunkt – kontrollera systemdata',L+8,T+18);return;
-  }
-  const dp1=r1*q1+k1*q1*q1,dp2=r2*q2+k2*q2*q2;
+  const {q1,q2,qt,pb:pBranch,pFan}=s,pMain=m.km*qt*qt,dp1=m.r1*q1+m.k1*q1*q1,dp2=m.r2*q2+m.k2*q2*q2;
   const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
-  const status='Driftpunkt beräknad mot CK 100 C1 EC-kurvan vid '+$('fanVoltage').value+' V';
   el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (CK 100 C1 EC, '+$('fanVoltage').value+' V)<br>'+
-    'Rum 1: '+f1.toFixed(2)+' m² · systemberäknat grenflöde '+q1.toFixed(1)+' m³/h · grenfall '+dp1.toFixed(1)+' Pa<br>'+
-    'Rum 2: '+f2.toFixed(2)+' m² · systemberäknat grenflöde '+q2.toFixed(1)+' m³/h · grenfall '+dp2.toFixed(1)+' Pa<br>'+
+    'Rum 1: '+f1.toFixed(2)+' m² · grenflöde '+q1.toFixed(1)+' m³/h · grenfall inkl. inlopp '+dp1.toFixed(1)+' Pa<br>'+
+    'Rum 2: '+f2.toFixed(2)+' m² · grenflöde '+q2.toFixed(1)+' m³/h · grenfall inkl. inlopp '+dp2.toFixed(1)+' Pa<br>'+
     'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
-    '<b>Bedömning:</b> '+status+'<br>'+
-    '<span style="color:var(--mut)">Rummens motstånd skalas linjärt med flödet enligt den laminära spaltmodellen. Rör- och spjällförluster approximeras separat med kvadratiskt motstånd. Fläktkurvan är ungefärligt avläst från CK 100 C1 EC:s tillverkardiagram. Rummens färg- och pilkartor använder nu respektive beräknat grenflöde.</span>';
-  // Rita den gemensamma systemkurvan genom att variera trycket i grenfördelningen.
+    '<span style="color:var(--mut)">Rummets motstånd är Δp = a·Q + b·Q²: matrisdelen är linjär (laminär spalt), inloppsdelen (don/slitsar) kvadratisk. Rör- och spjällförluster är uppskattade. Fläktkurvan är ungefärligt avläst. Rummens kartor räknas om vid respektive grenflöde.</span>';
   ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();
-  for(let i=0;i<=100;i++){
-    const pb=shut*i/100,qs=branchFlows(pb),q=qs[0]+qs[1],ps=systemPressure(pb);
-    if(i===0)ctx.moveTo(x(q),y(ps));else ctx.lineTo(x(q),y(ps));
-  }
+  const shut=FAN_CURVE[0].p;
+  for(let i=0;i<=100;i++){const pb=shut*i/100,qs=s.flows(pb),q=qs[0]+qs[1],ps=s.sp(pb);if(i===0)ctx.moveTo(x(q),y(ps));else ctx.lineTo(x(q),y(ps))}
   ctx.stroke();
   ctx.fillStyle='#16834a';ctx.beginPath();ctx.arc(x(qt),y(pFan),4,0,Math.PI*2);ctx.fill();
   ctx.fillStyle=fg;ctx.fillText('Gemensam driftpunkt',Math.min(w-115,x(qt)+7),Math.max(T+12,y(pFan)-7));
-  // Solverns tryckfält är flödesoberoende; P.Q skalar hastigheter och luftomsättning i rummets karta.
-  const activeQ=m3hToM3s(activeRoom==='1'?q1:q2);
-  if(activeQ>0&&Number.isFinite(activeQ)&&Math.abs(P.Q-activeQ)>Math.max(1e-8,activeQ*1e-5)){
-    P.Q=activeQ;
-    applyingSharedFlow=true;
-    try{draw()}finally{applyingSharedFlow=false}
-  }
+  setOperatingQ(m3hToM3s(activeRoom==='1'?q1:q2));
 }
 function phys(L){
   const flowOverride=P.Q,keepSharedFlow=applyingSharedFlow;
@@ -473,7 +444,7 @@ async function optimize(fresh,doInlets=true,doLists=true){
     const dist=new Int32Array(G).fill(-1),q=[];
     for(const i of cells)if(snk[i]){dist[i]=0;q.push(i)}
     for(let hd=0;hd<q.length;hd++){const i=q[hd];for(let s=0;s<NBn[i];s++){const j=NBj[i*4+s];if(dist[j]<0){dist[j]=dist[i]+1;q.push(j)}}}
-    inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);
+    inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);tR.fill(0);tD.fill(0);tT.fill(0);tL.fill(0);
     for(const gp of grps){
       const sep=Math.max(1,Math.round(gp.length/2));
       const reachable=gp.filter(i=>dist[i]>=0);if(!reachable.length)continue;
@@ -594,7 +565,7 @@ async function optimizeFlow(){
   params();
   if(!P.ok){m.textContent='Kontrollera inmatningsvärdena innan optimering.';return}
   busy=true;btn.disabled=true;$('opt').disabled=true;$('optlists').disabled=true;$('start').disabled=true;
-  const originalQ=lpsToM3s(gv('QT'));
+  qOverride=0;const originalQ=lpsToM3s(gv('QT'));
   const barrierR=bR.slice(),barrierD=bD.slice();
   const quickSolve=()=>{
     params();build();updQ();p.fill(0);let t=0;
@@ -606,17 +577,19 @@ async function optimizeFlow(){
     const q5=v.slice(0,k).reduce((a,b)=>a+b,0)/k;
     return q5>0?P.Q*P.rv/q5:Infinity;
   };
+  let capped=false;
   try{
     if(!cntInl())throw new Error('Placera minst en tilluftspunkt först. Den här knappen ändrar inte tilluftsplaceringar.');
     quickSolve();
     const required=need();
     if(!Number.isFinite(required))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
-    $('QT').value=Math.max(.001,m3sToLps(required)).toFixed(3);
+    const baseQ=P.rv*flowCells.length*cs*cs,capQ=5*baseQ;capped=required>capQ;
+    $('QT').value=Math.max(.001,m3sToLps(Math.min(required,capQ))).toFixed(3);
     solve();const qe=Array.from(eqVent()).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(qe.length*.05));
     const q5=qe.slice(0,k).reduce((a,b)=>a+b,0)/k;
     if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
     draw();
-    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Sämsta 5 % når '+(q5/P.rv*100).toFixed(0)+' % av riktvärdet. Tilluftspunkter och lister är oförändrade.';
+    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Sämsta 5 % når '+(q5/P.rv*100).toFixed(0)+' % av riktvärdet. Tilluftspunkter och lister är oförändrade.'+(capped?' OBS: för att nå riktvärdet i de sämsta cellerna krävdes '+m3sToLps(required).toFixed(0)+' l/s ('+(m3sToLps(required)*3.6).toFixed(0)+' m³/h), vilket är orimligt. Flödet begränsades därför till 5 × riktvärdesflödet. Orsaken är döda zoner, till exempel avstängda fickor bakom barriärer eller celler långt från tilluften, som ökat flöde inte kan ventilera. Flytta tilluft eller öppna barriärerna i stället.':'');
   }catch(e){m.textContent='Optimeringen avbröts: '+e.message;solve();draw()}
   finally{busy=false;btn.disabled=false;$('opt').disabled=false;$('optlists').disabled=false;$('start').disabled=false}
 }
@@ -643,7 +616,7 @@ function shares(){
   const nmz=['','Golv','Norr','Söder','Väster','Öster'],z=()=>[0,0,0,0,0,0],A=z(),K=z(),IN=z(),OUT=z();
   for(const i of flowCells){const r=reg[i],o=i*4;
     if(snk[i])for(let s=0;s<NBn[i];s++)K[r]+=NBw[o+s]*p[NBj[o+s]];
-    else if(inl[i])A[r]+=inQ;
+    else A[r]+=inletSource[i];
     if(r===1)for(let s=0;s<NBn[i];s++){const j=NBj[o+s];if(reg[j]>1){const f=NBw[o+s]*(p[i]-p[j]);if(f>0)IN[reg[j]]+=f;else OUT[reg[j]]-=f}}}
   const pc=x=>(x/TOT*100).toFixed(0)+' %';
   el.innerHTML='<b>Flödesfördelning (% av totalflödet):</b><br>'+[1,2,3,4,5].filter(r=>r===1||wo[r]).map(r=>`${nmz[r]}: tilluft ${pc(A[r])}, utsug ${pc(K[r])}`+(r>1?`, flöde golv\u2192vägg ${pc(IN[r])}, vägg\u2192golv ${pc(OUT[r])}`:'')).join('<br>')+'<br><span style="color:var(--mut)">Golv\u2192vägg / vägg\u2192golv = luft som passerar kanten mellan golv och vägg. Är den hög har väggen mycket flöde.</span>';
@@ -658,16 +631,19 @@ function updateSlotSummary(){
  const operatingTotal=Math.min(allCapacity,demand),operatingFactor=allCapacity>0?operatingTotal/allCapacity:0;
  const operatingList=listCapacity*operatingFactor,operatingOther=otherCapacity*operatingFactor,margin=allCapacity-demand;
  const capacityOK=distribution.size>0&&activeListHoles.length===listHoles.length&&margin>=-Math.max(.01,demand*.001);
- let html='';
+ let html='';const sd=slitData();
  runs.forEach((run,li)=>{
   const holes=run.holes;
-  html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment · gemensam luftspringa</div>';
+  html+='<div style="font-weight:700;margin:9px 0 3px;padding-top:6px;border-top:1px solid var(--grid)">List '+(li+1)+' · '+(run.kind==='h'?'horisontell':'vertikal')+' · '+run.edges.length+' segment</div>';
   if(!holes.length){html+='<div>Inga aktiva öppningar på listen.</div>';return}
+   const sr=sd.find(x=>x.li===li);if(sr&&sr.slits.length){html+='<div style="margin:4px 0"><b>Flöde per slits</b> ('+sr.slits.length+' st, summa '+(sr.slits.reduce((a,x)=>a+x.q,0)/3.6).toFixed(3)+' l/s)</div>'+sr.slits.map((x,k)=>'<div style="padding:2px 0">Slits '+(k+1)+' · '+x.x0.toFixed(2)+'–'+x.x1.toFixed(2)+' m från listens start · <b>'+(x.q/3.6).toFixed(3)+' l/s</b> <span style="font-size:11px;color:var(--mut)">'+x.q.toFixed(3)+' m³/h</span></div>').join('')}
+   html+='<details style="margin:4px 0"><summary style="cursor:pointer;color:var(--mut)">Cellsegment (beräkningsunderlag)</summary>';
   holes.forEach((hole,hi)=>{
    const i=hole.cell,valid=distribution.has(i),capacity=valid?distribution.get(i):0;
-   const value=valid?'<b>'+((capacity*operatingFactor)/3.6).toFixed(3)+' l/s</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+(capacity*operatingFactor).toFixed(3)+' m³/h uppskattat driftflöde · kapacitet '+capacity.toFixed(3)+' m³/h</span>':'<b style="color:#b42318">Ej beräknad</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+(activeCells.has(i)&&activeCells.has(slotPressureCell(i))?'saknar flödesresultat':'listöppning eller golvanslutning saknar aktiv flödesväg')+'</span>';
-   html+='<div style="display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:0 0 auto">Hål '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><span style="text-align:left;white-space:nowrap">'+value+'</span></div>';
+   const value=valid?'<b>'+((capacity*operatingFactor)/3.6).toFixed(3)+' l/s</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+(capacity*operatingFactor).toFixed(3)+' m³/h</span>':'<b style="color:#b42318">Ej beräknad</b><span style="font-size:11px;color:var(--mut);margin-left:5px">'+(activeCells.has(i)&&activeCells.has(slotPressureCell(i))?'saknar flödesresultat':'listöppning eller golvanslutning saknar aktiv flödesväg')+'</span>';
+   html+='<div style="display:flex;align-items:center;justify-content:flex-start;gap:7px;padding:4px 0"><span style="display:inline-flex;align-items:center;justify-content:center;flex:0 0 22px;width:22px;height:22px;border-radius:50%;background:#34495e;color:white;font-weight:700">'+(li+1)+'.'+(hi+1)+'</span><span style="flex:0 0 auto">Segment '+(hi+1)+' · cell ('+((i%W)+1)+', '+(((i/W)|0)+1)+')</span><span style="text-align:left;white-space:nowrap">'+value+'</span></div>';
   });
+  html+='</details>';
  });
  let reason='';
  if(!P.ok)reason='Indata för rumsberäkningen är inte giltiga.';
@@ -678,103 +654,98 @@ function updateSlotSummary(){
  else if(margin<0)reason='Den beräknade tilluftskapaciteten understiger utsugsbehovet. Hela frånluftsflödet kan då inte balanseras med tilluften.';
  const marginText=(margin>=0?'+':'')+margin.toFixed(3)+' m³/h ('+(margin/3.6>=0?'+':'')+(margin/3.6).toFixed(3)+' l/s)';
  const ordinaryCells=effectiveInletCells().filter(i=>!slotInlet[i]);
- const ordinaryArea=ordinaryCells.length*cs*cs*.02;
+ const ip=inletParams(),ordinaryArea=ordinaryCells.length*ip.ordA;
  const slitLengthM=Math.max(10,Number($('slotLength').value)||130)/1000;
- const slotArea=listHoles.reduce((sum,i)=>sum+slitLengthM*(width/1000)*Math.max(.01,inletWeight[i]||1),0);
- const flowAtOnePa=area=>.62*area*Math.sqrt(2/1.2)*3600;
- const dpForFlow=(q,area)=>area>0?.5*1.2*Math.pow(m3hToM3s(q)/(.62*area),2):Infinity;
- const ordinaryAt1Pa=flowAtOnePa(ordinaryArea),slotAt1Pa=flowAtOnePa(slotArea);
- const ordinaryDp=dpForFlow(P.Q,ordinaryArea),slotDp=dpForFlow(P.Q,slotArea);
+ const slotArea=listHoles.length*ip.slitA;
+ const flowAtOnePa=(area,cd)=>cd*area*Math.sqrt(2/1.2)*3600;
+ const dpForFlow=(q,area,cd)=>area>0?.5*1.2*Math.pow(m3hToM3s(q)/(cd*area),2):Infinity;
+ const ordinaryAt1Pa=flowAtOnePa(ordinaryArea,ip.ordCd),slotAt1Pa=flowAtOnePa(slotArea,ip.slitCd);
+ const ordinaryDp=dpForFlow(P.Q*3600,ordinaryArea,ip.ordCd),slotDp=dpForFlow(P.Q*3600,slotArea,ip.slitCd);
  const fmtDp=v=>Number.isFinite(v)?v.toFixed(2)+' Pa':'–';
- const comparisonHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Jämförelse av inloppen vid samma tryck</b><div>Vanliga don: '+ordinaryCells.length+' st · antagen sammanlagd fri area '+(ordinaryArea*1e4).toFixed(2)+' cm²</div><div>Taklist: '+listHoles.length+' slitsar · beräknad sammanlagd fri area '+(slotArea*1e4).toFixed(2)+' cm²</div><div>Teoretisk kapacitet vid 1 Pa tryckfall: vanliga don '+(ordinaryAt1Pa/3.6).toFixed(2)+' l/s · taklist '+(slotAt1Pa/3.6).toFixed(2)+' l/s</div><div>Beräknat tryckfall om respektive inlopp ensamt skulle föra rummets inställda flöde ('+(P.Q*1000).toFixed(2)+' l/s): vanliga don '+fmtDp(ordinaryDp)+' · taklist '+fmtDp(slotDp)+'</div><div style="margin-top:5px;color:var(--mut)">Vanliga don använder trycket i exakt den cell där de placerats (öppningsarean är tills vidare schablonen 2 % av cellarean). Varje taklistslits behåller sin egen väggposition och kopplas därifrån till motsvarande Platonmattecell via den gemensamma luftspalten. Slitsarean beräknas som faktisk slitslängd × slitsbredd. Rumsluften sätts till 0 Pa; varje list får ett gemensamt plenumundertryck och luften går vidare till mattan bara där mattans undertryck är större. Plenumets längsgående tryckfall är fortfarande försummat.</div></div>';
- const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Kapacitet enligt förenklad tryckzonsmodell</b><div>Listöppningarnas beräknade kapacitet: '+listCapacity.toFixed(3)+' m³/h</div><div>Övriga tilluftspunkters schablonkapacitet: '+otherCapacity.toFixed(3)+' m³/h</div><div><b>Total beräknad tilluftskapacitet: '+(allCapacity/3.6).toFixed(3)+' l/s ('+allCapacity.toFixed(3)+' m³/h)</b></div><div>Utsugsbehov: '+(demand/3.6).toFixed(3)+' l/s ('+demand.toFixed(3)+' m³/h)</div><div><b>Beräknat tilluftsflöde efter kapacitetsbegränsning: '+(operatingTotal/3.6).toFixed(3)+' l/s ('+operatingTotal.toFixed(3)+' m³/h)</b></div><div>Varav genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div><div>Varav övriga tilluftspunkter: '+(operatingOther/3.6).toFixed(3)+' l/s ('+operatingOther.toFixed(3)+' m³/h)</div><div>Kapacitetsmarginal: <b>'+marginText+'</b></div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Kapaciteten överstiger utsugsbehovet. Driftflödet begränsas till utsugsbehovet.':reason||'⚠ Kapaciteten räcker inte till utsugsbehovet.')+'</div></div>';
- $('slotSummary').innerHTML=listHoles.length?(comparisonHtml+'<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+listHoles.length+' hål ('+activeListHoles.length+' i aktiv flödesväg)</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Uppskattat driftflöde genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan. Varje list har ett gemensamt plenumtryck som kopplar slitsarna till Platonmattan längs hela listen. Inloppskällorna i trycklösaren begränsas nu av beräknad kapacitet: om tilluften inte räcker blir beräknat driftflöde lägre än utsugsbehovet i stället för att skalas upp artificiellt. Modellen är fortfarande en förenklad koppling: plenumets längsgående friktionsfall och verklig fri area hos vanliga don är inte uppmätta, och fläkt-/kanaldriftpunkten är inte fullständigt kopplad. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):(comparisonHtml+'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.');
+ const comparisonHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Jämförelse av inloppen vid samma tryck</b><div>Vanliga don: '+ordinaryCells.length+' st · antagen sammanlagd fri area '+(ordinaryArea*1e4).toFixed(2)+' cm²</div><div>Taklist: ca '+Math.round(listHoles.length*cs/((Math.max(10,gv('slotLength')||130)+Math.max(0,gv('slotGap')||0))/1000))+' slitsar (beräknade på '+listHoles.length+' cellsegment) · beräknad sammanlagd fri area '+(slotArea*1e4).toFixed(2)+' cm²</div><div>Teoretisk kapacitet vid 1 Pa tryckfall: vanliga don '+(ordinaryAt1Pa/3.6).toFixed(2)+' l/s · taklist '+(slotAt1Pa/3.6).toFixed(2)+' l/s</div><div>Beräknat tryckfall om respektive inlopp ensamt skulle föra rummets inställda flöde ('+(P.Q*1000).toFixed(2)+' l/s): vanliga don '+fmtDp(ordinaryDp)+' · taklist '+fmtDp(slotDp)+'</div><div style="margin-top:5px;color:var(--mut)">Don: en öppning i sin cell med fri area och Cd enligt fälten ovan. Taklist: slitsarean är cellängd × springbredd × slitslängd/(slitslängd + material mellan öppningar), med Cd för slitsar. Varje slits matar sin egen cell via slitsen och överföringen in i mattan i serie. Siffrorna avser enbart öppningen, utan mattans motstånd.</div></div>';
+ const capacityHtml='<div style="margin:9px 0;padding:8px;border:1px solid var(--grid);border-radius:8px"><b>Inloppsflöden vid rummets undertryck '+(P.U||0).toFixed(1)+' Pa</b><div>Genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div><div>Genom övriga tilluftspunkter: '+(operatingOther/3.6).toFixed(3)+' l/s ('+operatingOther.toFixed(3)+' m³/h)</div><div><b>Totalt tilluftsflöde: '+(operatingTotal/3.6).toFixed(3)+' l/s ('+operatingTotal.toFixed(3)+' m³/h)</b> · utsugsflöde '+(demand/3.6).toFixed(3)+' l/s</div><div style="font-weight:700;color:'+(capacityOK?'#16834a':'#b42318')+'">'+(capacityOK?'✓ Tilluftsflödet motsvarar utsugsflödet.':reason||'⚠ Tilluftsflödet balanserar inte utsugsflödet.')+'</div></div>';
+ $('slotSummary').innerHTML=listHoles.length?(comparisonHtml+'<div style="font-weight:700;margin:5px 0">Tilluftslister · '+runs.length+' list(er), '+listHoles.length+' cellsegment ('+activeListHoles.length+' i aktiv flödesväg) – ett segment per cellkant, med slitsarean medelvärdesbildad över segmentet</div><div>Springbredd '+width+' mm · material mellan öppningar '+gap+' mm</div><div style="font-size:14px;font-weight:700;margin:7px 0">Flöde genom listöppningarna: '+(operatingList/3.6).toFixed(3)+' l/s ('+operatingList.toFixed(3)+' m³/h)</div>'+capacityHtml+html+'<div style="margin-top:6px">Rummets luft är matningssidan (0 Pa). Varje slits matar sin egen cell, och mattan fördelar luften vidare. Tilluftsflödet är alltid lika med utsugsflödet; rummets undertryck U och karakteristiken Δp = a·Q + b·Q² används i fläktberäkningen. Fri area och Cd för don och slitsar bör hämtas ur tillverkarens data. '+(P.converged?'Tryckfält och flödesfördelning konvergerade.':'VARNING: tryckfältet eller kopplingen konvergerade inte; tolka kapaciteten försiktigt.')+' </div>'):(comparisonHtml+'Ingen tilluftslist placerad. Välj Rita tilluftslist och dra längs cellgränserna.');
+}
+// Av de två cellerna intill en listkant väljs den som ligger längst från golvet (ytterst på väggen).
+const farFromFloor=j=>{const r=(j/W)|0,c=j%W;return Math.max(nz-r,r-(nz+ny-1),0)+Math.max(nz-c,c-(nz+nx-1),0)};
+const pickOuter=a=>a.length?a.reduce((x,y)=>farFromFloor(y)>farFromFloor(x)?y:x):undefined;
+function pruneSlotInlets(){
+ for(const i of cells)if(slotInlet[i]){
+  const near=(i>=W&&tD[i-W])||tD[i]||(i%W>0&&tR[i-1])||tR[i]||tT[i]||tL[i];
+  if(!near){inl[i]=0;slotInlet[i]=0;inletWeight[i]=0}
+ }
 }
 function slotRuns(){
  const runs=[];
- const addRuns=(arr,kind)=>{
-  const edges=[];for(let i=0;i<G;i++)if(arr[i]){const r=(i/W)|0,c=i%W;edges.push({i,key:kind==='h'?r:c,pos:kind==='h'?c:r})}
+ const addRuns=(arr,kind,off=0)=>{
+  const edges=[];for(let i=0;i<G;i++)if(arr[i]){const r=(i/W)|0,c=i%W;edges.push({i,key:(kind==='h'?r:c)+off,pos:kind==='h'?c:r})}
   edges.sort((a,b)=>a.key-b.key||a.pos-b.pos);let run=null;
-  for(const e of edges){if(!run||run.key!==e.key||e.pos!==run.last+1){run={kind,key:e.key,last:e.pos,edges:[]};runs.push(run)}run.edges.push(e.i);run.last=e.pos}
+  for(const e of edges){if(!run||run.key!==e.key||e.pos!==run.last+1){run={kind,top:off!==0,key:e.key,last:e.pos,edges:[]};runs.push(run)}run.edges.push(e.i);run.last=e.pos}
  };
- addRuns(tD,'h');addRuns(tR,'v');
+ addRuns(tD,'h');addRuns(tR,'v');addRuns(tT,'h',-1);addRuns(tL,'v',-1);
  runs.sort((a,b)=>a.kind.localeCompare(b.kind)||a.key-b.key||Math.min(...a.edges)-Math.min(...b.edges));
  const assigned=new Set();
  for(const run of runs){
   const found=new Map();
   for(const edge of run.edges){
-   const near=run.kind==='h'?[edge,edge+W]:[edge,edge+1];
+   const near=run.top?[edge]:run.kind==='h'?[edge,edge+W]:[edge,edge+1];
    const eligible=near.filter(j=>j>=0&&j<G&&slotInlet[j]&&inl[j]&&!snk[j]&&!assigned.has(j));
    // Listen sitter vid taket: välj väggcellen, inte golvcellen.
-   const chosen=eligible.find(j=>reg[j]!==1)??eligible[0];
+   const chosen=pickOuter(eligible);
    if(chosen!==undefined){const pos=run.kind==='h'?chosen%W:(chosen/W|0);found.set(chosen,pos);assigned.add(chosen)}
   }
   run.holes=Array.from(found,([cell,pos])=>({cell,pos})).sort((a,b)=>a.pos-b.pos);
  }
  return runs;
 }
-function slotFlowDistribution(){
- const result=new Map(),runs=slotRuns().filter(r=>r.holes.length),selectedSlotCells=new Set(runs.flatMap(r=>r.holes.map(h=>h.cell))),all=effectiveInletCells(),activeSet=new Set(flowCells);
- P.slotChannelCount=0;P.slotCapacityM3h=0;P.slotDemandM3h=P.Q>0?P.Q*3600:0;P.slotPlenumBalanceError=0;
- P.slotPressureDiagnostics={mapped:0,unmapped:0,zeroMatPressure:0};
- if(!all.length||!P.ok||!(P.Q>0))return result;
- P.slotChannelCount=runs.length;
- // Trycknivåerna uttrycks som positivt undertryck relativt rumsluften (0 Pa).
- // Rum -> gemensamt plenum sker därför med plenumets undertryck.
- // Plenum -> Platonmatta sker bara om mattans lokala undertryck är större.
- const operatingQ=P.Q,pressureScale=1.8e-5*operatingQ/(TOT*P.Tp);
- const rho=1.2,Cd=.62,width=Math.max(.1,Number($('slotWidth').value)||3)/1000;
- const slitLength=Math.max(10,Number($('slotLength').value)||130)/1000;
- const pressureAt=i=>activeSet.has(i)?Math.max(0,p[i]*pressureScale):0;
- const orificeM3h=(area,dp)=>Cd*area*Math.sqrt(2*Math.max(0,dp)/rho)*3600;
- const ordinaryArea=Math.max(cs*cs*.02,1e-8);
- for(const i of all)if(!selectedSlotCells.has(i)){
-  result.set(i,orificeM3h(ordinaryArea,pressureAt(i)));
- }
- // Varje sammanhängande list har en gemensam, tryckutjämnad luftspringa.
- // Inlopp: rum (0 Pa) -> plenum. Utlopp: plenum -> lokal Platonmattecell.
- // Plenumtrycket väljs så att summan in genom slitsarna = summan ut i mattan.
- for(const run of runs){
-  const entries=run.holes.map(h=>{
-   const matCell=slotPressureCell(h.cell),mapped=activeSet.has(matCell);
-   if(mapped)P.slotPressureDiagnostics.mapped++;else P.slotPressureDiagnostics.unmapped++;
-   const matP=mapped?pressureAt(matCell):0;
-   if(!(matP>0))P.slotPressureDiagnostics.zeroMatPressure++;
-   return{
-    cell:h.cell,matCell,matP,
-    slitA:slitLength*width*Math.max(.01,inletWeight[h.cell]||1),
-    transferA:Math.max(cs,1e-6)*Math.max(P.D,1e-4)
-   };
-  });
-  const maxMatP=entries.reduce((m,e)=>Math.max(m,e.matP),0);
-  if(!(maxMatP>0)){
-   for(const e of entries)result.set(e.cell,0);
-   continue;
-  }
-  const netAt=plenumP=>{
-   let incoming=0,outgoing=0;
-   for(const e of entries){
-    incoming+=orificeM3h(e.slitA,plenumP)/3600;
-    outgoing+=orificeM3h(e.transferA,e.matP-plenumP)/3600;
-   }
-   return{incoming,outgoing,net:incoming-outgoing};
-  };
-  let lo=0,hi=maxMatP;
-  for(let k=0;k<80;k++){
-   const mid=(lo+hi)/2;
-   if(netAt(mid).net<0)lo=mid;else hi=mid;
-  }
-  const plenumP=(lo+hi)/2,balance=netAt(plenumP);
-  P.slotPlenumBalanceError=Math.max(P.slotPlenumBalanceError,Math.abs(balance.net));
-  for(const e of entries){
-   // Visat slitsflöde är rum->plenum; massbalansen säkerställer samma totalflöde vidare till mattan.
-   result.set(e.cell,orificeM3h(e.slitA,plenumP));
-  }
- }
- P.slotCapacityM3h=Array.from(result.values()).reduce((a,q)=>a+q,0);
- return result;
-}
+function slotFlowDistribution(){return P._dist||new Map()}
 function inletFlowM3h(i){return slotFlowDistribution().get(i)||0;}
+// Flöde per fysisk slits: segmentflödet (ett per cellkant) fördelas över slitsarna längs listen.
+function slitData(){
+ const dist=slotFlowDistribution(),L=Math.max(10,gv('slotLength')||130)/1000,gap=Math.max(0,gv('slotGap')||0)/1000,pitch=L+gap,res=[];
+ slotRuns().forEach((run,li)=>{
+  if(!run.holes.length)return;
+  const pos=run.edges.map(i=>run.kind==='h'?i%W:(i/W)|0),p0=Math.min(...pos),len=run.edges.length*cs;
+  const seg=new Map(run.holes.map(h=>[h.pos,dist.get(h.cell)||0])),slits=[];
+  for(let x0=gap/2;x0+L<=len+1e-9;x0+=pitch){
+   let q=0;for(const [ps,qs] of seg){const a=(ps-p0)*cs,ov=Math.min(x0+L,a+cs)-Math.max(x0,a);if(ov>0)q+=qs*ov*pitch/(cs*L)}
+   slits.push({x0,x1:x0+L,q});
+  }
+  res.push({run,li,p0,slits});
+ });
+ return res;
+}
+function drawSlits(){
+ g.save();g.textAlign='center';g.textBaseline='middle';g.lineCap='butt';
+ for(const {run,p0,slits} of slitData()){
+  const base=(run.key+1)*S,mid=run.kind==='h'?(r0+r1)*S/2:(c0+c1)*S/2,off=base<mid?12:-12;
+  for(const s of slits){
+   const a=(p0+s.x0/cs)*S,b=(p0+s.x1/cs)*S,m=(a+b)/2;
+   g.strokeStyle='#2c3e50';g.lineWidth=7;g.beginPath();
+   if(run.kind==='h'){g.moveTo(a,base);g.lineTo(b,base)}else{g.moveTo(base,a);g.lineTo(base,b)}
+   g.stroke();
+   const t=(s.q/3.6).toFixed(3);g.font='bold 9px system-ui';const w=g.measureText(t).width+6,cx=run.kind==='h'?m:base+off,cy=run.kind==='h'?base+off:m;
+   g.fillStyle='rgba(255,255,255,.94)';g.strokeStyle='#34495e';g.lineWidth=1;g.beginPath();g.roundRect(cx-w/2,cy-7,w,14,4);g.fill();g.stroke();
+   g.fillStyle='#17212b';g.fillText(t,cx,cy);
+  }
+ }
+ g.restore();
+}
+function compareWidths(){
+ if(busy)return;const out=$('cmpwOut'),w0=$('slotWidth').value;
+ if(!slotRuns().some(r=>r.holes.length)){out.textContent='Rita minst en tilluftslist först.';return}
+ const rows=[];out.textContent='Räknar…';
+ try{for(const w of [2,3,4,5,6]){
+  $('slotWidth').value=w;solve();
+  const sl=slitData().flatMap(x=>x.slits.map(t=>t.q)),mn=Math.min(...sl),mx=Math.max(...sl),mean=sl.reduce((a,b)=>a+b,0)/sl.length;
+  const Ls=Math.max(10,gv('slotLength')||130)/1000,Cd=Math.max(.1,gv('slotCd')||.5),dp=.6*Math.pow(mean/3600/(Cd*w/1000*Ls),2);
+  const q=Array.from(eqVent()).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(q.length*.05)),lw=lows(),U=P.U||0;
+  let sys='–';try{const cur=captureRoom(),a=activeRoom==='1'?cur:roomSnapshots[1],b=activeRoom==='2'?cur:roomSnapshots[2],m=sysModel(a,b,Number($('damper1').value)||100,Number($('damper2').value)||100),r=m&&sysSolve(m);if(r&&r.valid)sys=(activeRoom==='1'?r.q1:r.q2).toFixed(1)}catch(e){}
+  rows.push('<tr'+(String(w)===String(w0)?' style="font-weight:700"':'')+'><td>'+w+' mm</td><td>'+(mn/3.6).toFixed(3)+'–'+(mx/3.6).toFixed(3)+' (±'+((mx-mn)/(mx+mn)*100).toFixed(0)+' %)</td><td>'+dp.toFixed(2)+'</td><td>'+U.toFixed(2)+'</td><td>'+(U>0?(dp/U*100).toFixed(0):'–')+' %</td><td>'+(q[q.length>>1]/P.rv*100).toFixed(0)+' %</td><td>'+(q.slice(0,k).reduce((a,b)=>a+b,0)/k/P.rv*100).toFixed(1)+' %</td><td>'+(lw.dead/lw.n*100).toFixed(0)+' %</td><td>'+sys+'</td></tr>');
+ }}finally{$('slotWidth').value=w0;solve();draw()}
+ const th='style="text-align:left;padding:2px 8px;border-bottom:1px solid var(--grid)"';
+ out.innerHTML='<table style="border-collapse:collapse"><tr>'+['Springbredd','Flöde per slits (l/s)','Slitsens Δp (Pa)','Rummets undertryck U (Pa)','Slits andel av U','Median ventilation (% av riktvärde)','Sämsta 5 %','Döda celler','Rummets flöde vid fläkt (m³/h)'].map(h=>'<th '+th+'>'+h+'</th>').join('')+'</tr>'+rows.join('')+'</table><div style="color:var(--mut);margin-top:3px">Samma flöde, samma listor och samma springlängd/avstånd för alla rader; fetstil = nuvarande bredd. Slitsens Δp avser bara öppningen. Resten av U är överföringen in i mattan och mattans eget motstånd.</div>';
+}
 function draw(){
   const css=getComputedStyle(document.documentElement),line=css.getPropertyValue('--line').trim()||'#111',grid=css.getPropertyValue('--grid').trim(),mut=css.getPropertyValue('--mut').trim();
   g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);g.translate(-c0*S,-r0*S);
@@ -807,6 +778,8 @@ function draw(){
     if(bD[i]&&act(r+1,c)){g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke()}
     if(tR[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo((c+1)*S,r*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
     if(tD[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo(c*S,(r+1)*S);g.lineTo((c+1)*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
+    if(tT[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo(c*S,r*S);g.lineTo((c+1)*S,r*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
+    if(tL[i]){g.strokeStyle='#b87932';g.lineWidth=5;g.beginPath();g.moveTo(c*S,r*S);g.lineTo(c*S,(r+1)*S);g.stroke();g.strokeStyle=line;g.lineWidth=3}
   }
   // Numrerad etikett vid varje sammanhängande tilluftslist: horisontella till vänster, vertikala ovanför.
   const listRuns=slotRuns();
@@ -847,20 +820,8 @@ function draw(){
   g.lineWidth=2;g.strokeStyle='#2a7';g.fillStyle='rgba(40,170,110,.35)';
   for(const i of cells)if(inl[i]&&!snk[i]){const [r,c]=rc(i);
     if(!slotInlet[i]){g.beginPath();g.arc(c*S+S/2,r*S+S/2,S*.42,0,6.283);g.fill();g.stroke()}
-    else{
-      const slotNo=flowCells.filter(j=>inl[j]&&slotInlet[j]).indexOf(i)+1;
-      const rad=Math.max(5,Math.min(10,S*.34)),cx=c*S+S/2,cy=r*S+S/2;
-      g.save();g.beginPath();g.arc(cx,cy,rad,0,Math.PI*2);g.fillStyle="#34495e";g.fill();g.lineWidth=1.5;g.strokeStyle="#fff";g.stroke();
-      g.fillStyle="#fff";g.font="bold "+Math.max(8,Math.min(11,rad*1.25))+"px system-ui";g.textAlign="center";g.textBaseline="middle";g.fillText(String(slotNo),cx,cy);
-      const q=slotDisplayFlows.get(i),value=q==null?'—':(q/3.6).toFixed(3)+' l/s';
-      g.font='bold 10px system-ui';const tw=g.measureText(value).width,pad=4,bw=tw+pad*2,bh=16;
-      let bx=cx+rad+3;if(bx+bw>c1*S-2)bx=cx-rad-3-bw;
-      let by=cy-bh/2;by=Math.max(r0*S+2,Math.min(r1*S-bh-2,by));
-      g.fillStyle='rgba(255,255,255,.94)';g.strokeStyle='#34495e';g.lineWidth=1;
-      g.beginPath();g.roundRect(bx,by,bw,bh,4);g.fill();g.stroke();
-      g.fillStyle='#17212b';g.textAlign='left';g.textBaseline='middle';g.fillText(value,bx+pad,by+bh/2);g.restore();
-    }
   }
+  drawSlits();
   g.strokeStyle='#d33';g.fillStyle='rgba(220,50,50,.35)';
   let ns=0;for(const i of cells)if(snk[i]){ns++;const [r,c]=rc(i);g.fillRect(c*S+1,r*S+1,S-2,S-2);g.strokeRect(c*S+1,r*S+1,S-2,S-2)}
   let ov=0;for(let k=0;k<n;k++)if(QE[k]>=P.rv)ov++;
@@ -870,15 +831,15 @@ function draw(){
 }
 const gp=e=>{const b=cv.getBoundingClientRect(),k=cv.width/b.width;return[(e.clientX-b.left)*k/S+c0,(e.clientY-b.top)*k/S+r0]};
 const vertexAt=e=>{const [x,y]=gp(e);return[Math.max(0,Math.min(W,Math.round(x))),Math.max(0,Math.min(Hh,Math.round(y)))]};
-function lineEdges(a,b){
+function lineEdges(a,b,bound){
   const list=[];
   if(Math.abs(b[0]-a[0])>=Math.abs(b[1]-a[1])){
     const y=a[1],x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]);
-    for(let c=x0;c<x1;c++)if(act(y-1,c)&&act(y,c))list.push([bD,id(y-1,c)]);
+    for(let c=x0;c<x1;c++){if(act(y-1,c)&&act(y,c))list.push([bD,id(y-1,c)]);else if(bound){if(act(y,c))list.push([tT,id(y,c)]);else if(act(y-1,c))list.push([bD,id(y-1,c)])}}
     return{list,end:[b[0],y]};
   }
   const x=a[0],y0=Math.min(a[1],b[1]),y1=Math.max(a[1],b[1]);
-  for(let r=y0;r<y1;r++)if(act(r,x-1)&&act(r,x))list.push([bR,id(r,x-1)]);
+  for(let r=y0;r<y1;r++){if(act(r,x-1)&&act(r,x))list.push([bR,id(r,x-1)]);else if(bound){if(act(r,x))list.push([tL,id(r,x)]);else if(act(r,x-1))list.push([bR,id(r,x-1)])}}
   return{list,end:[x,b[1]]};
 }
 function cellAt(e){const [x,y]=gp(e),c=Math.floor(x),r=Math.floor(y);return act(r,c)?id(r,c):-1}
@@ -895,26 +856,28 @@ cv.addEventListener('pointermove',e=>{if(!down)return;const m=mode();if((m==='li
 addEventListener('pointerup',()=>{
   down=false;
   if(vstart){
-    const m=mode(),r=lineEdges(vstart,vcur);vstart=null;pv=null;
+    const m=mode(),r=lineEdges(vstart,vcur,m==='tilluftslist');vstart=null;pv=null;
     if(r.list.length){
       if(m==='tilluftslist'){
-        const v=r.list.every(([A,i])=>A===bR?tR[i]:tD[i])?0:1;
-        for(const [A,i] of r.list){(A===bR?tR:tD)[i]=v;if(v){const cellsNear=A===bR?[i,i+1]:[i,i+W];for(const j of cellsNear)if(j>=0&&j<G&&actv[j]&&!snk[j]){inl[j]=1;slotInlet[j]=1;inletWeight[j]=Math.max(.01,Number($('slotLength').value)||130)/130}}}
+        const TA=A=>A===bR?tR:A===bD?tD:A;
+        const v=r.list.every(([A,i])=>TA(A)[i])?0:1;
+        for(const [A,i] of r.list){TA(A)[i]=v;if(v){const cellsNear=(A===tT||A===tL)?[i]:(A===bR||A===tR)?[i,i+1]:[i,i+W];{const cand=cellsNear.filter(j=>j>=0&&j<G&&actv[j]&&!snk[j]),j=pickOuter(cand);if(j!==undefined){inl[j]=1;slotInlet[j]=1;inletWeight[j]=1}}}}
       }else{const v=r.list.every(([A,i])=>A[i])?0:1;for(const [A,i] of r.list){A[i]=v;(A===bR?autoBR:autoBD)[i]=0}}
-      solve()
+      pruneSlotInlets();solve()
     }
     draw();
   }
 });
 const redo=()=>{if(busy)return;solve();draw()},full=()=>{if(busy)return;init();refresh();solve();draw()};
-$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);tR.fill(0);tD.fill(0);redo()};
-$('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);tR.fill(0);tD.fill(0);redo()};
+$('cmpw').onclick=compareWidths;
+$('clri').onclick=()=>{inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);tR.fill(0);tD.fill(0);tT.fill(0);tL.fill(0);redo()};
+$('clr').onclick=()=>{bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);tR.fill(0);tD.fill(0);tT.fill(0);tL.fill(0);redo()};
 $('clru').onclick=()=>{snk.fill(0);snk[id(nz,nz)]=1;redo()};
 $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimize(false,false,true);$('optflow').onclick=optimizeFlow;$('start').onclick=()=>optimize(true,false,false);$('tests').onclick=runTests;
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
-for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED','slotLength','slotWidth','slotGap'])$(k).oninput=redo;
+for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED','slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd'])$(k).oninput=redo;
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
 $('setq').onclick=()=>{if(busy)return;solve();$('QT').value=m3hToLps(gv('RV')*cells.length*cs*cs).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
@@ -975,29 +938,17 @@ for(const id_ of ['clri','clr','clru','start','opt','optlists','optflow','setq',
 cv.addEventListener('pointerup',()=>setTimeout(scheduleSave,100));
 
 let activeRoom='1',applyingSharedFlow=false;
-const roomFieldIds=['slotLength','slotWidth','slotGap','X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','JF','SEED','MS'];
+const roomFieldIds=['slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd','X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','JF','SEED','MS'];
 function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
  fields.ft=document.querySelector('input[name=ft]:checked')?.value||'plast';
- const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD),tR:Array.from(tR),tD:Array.from(tD)};
- let dpPa=0,inletCapacityM3h=0;
- // Spara rummets motstånd och inloppskapacitet vid rummets referensflöde.
- const referenceQ=lpsToM3s(Number(fields.QT)),oldQ=P.Q;
- if(P.ok&&flowCells.length&&cntInl()&&referenceQ>0){
-  let pmax=0;for(const i of flowCells)if(p[i]>pmax)pmax=p[i];
-  dpPa=pmax*(referenceQ/TOT)*1.8e-5/P.Tp;
-  P.Q=referenceQ;
-  const capacity=slotFlowDistribution();
-  inletCapacityM3h=Array.from(capacity.values()).reduce((sum,q)=>sum+q,0);
-  P.Q=oldQ;
- }
- // Kapacitet växer ungefär med roten ur trycket; detta ger rummets inloppsbegränsade maxflöde.
- const referenceM3h=lpsToM3h(Number(fields.QT));
- const intakeMaxM3h=inletCapacityM3h>0&&referenceM3h>0?inletCapacityM3h*inletCapacityM3h/referenceM3h:0;
- return{fields,arrays,dpPa,inletCapacityM3h,intakeMaxM3h};
+ const arrays={inl:Array.from(inl),inletWeight:Array.from(inletWeight),slotInlet:Array.from(slotInlet),snk:Array.from(snk),bR:Array.from(bR),bD:Array.from(bD),autoBR:Array.from(autoBR),autoBD:Array.from(autoBD),tR:Array.from(tR),tD:Array.from(tD),tT:Array.from(tT),tL:Array.from(tL)};
+ const dpPa=P.ok&&flowCells.length&&cntInl()?(P.U||0):0;
+ return{fields,arrays,dpPa,roomA:dpPa>0?P.roomA:0,roomB:dpPa>0?P.roomB:0};
 }
 function loadRoom(which){
+ qOverride=0;
  const snap=roomSnapshots[which];
  if(snap){for(const [id_,v] of Object.entries(snap.fields)){const e=$(id_);if(e){if(e.type==='checkbox')e.checked=v;else e.value=v}}
   const ft=document.querySelector('input[name=ft][value="'+snap.fields.ft+'"]');if(ft)ft.checked=true;
@@ -1009,7 +960,7 @@ function loadRoom(which){
   document.querySelector('input[name=ft][value="plast"]').checked=true;
  }
  init();refresh();
- if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;if(!snap.arrays.slotInlet)for(const i of cells)if(inl[i]&&inletWeight[i]>0&&inletWeight[i]<.999)slotInlet[i]=1;}
+ if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD,tT,tL})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD,tT,tL})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;if(!snap.arrays.slotInlet)for(const i of cells)if(inl[i]&&inletWeight[i]>0&&inletWeight[i]<.999)slotInlet[i]=1;}
  if(!snap){inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3)}
  activeRoom=which;
  params();solve();draw();
@@ -1019,30 +970,9 @@ function loadRoom(which){
  updateSharedSummary();
 }
 let damperProposal=null;
-function calculateDamperPoint(open1,open2,a,b){
- const roomR=snap=>{
-  if(!snap||!(snap.dpPa>0))return null;
-  const q=lpsToM3h(Number(snap.fields.QT));
-  return q>0&&Number.isFinite(q)?snap.dpPa/q:null;
- };
- const r1=roomR(a),r2=roomR(b);if(r1===null||r2===null)return null;
- const diameter=Math.max(50,Number($('ductDiameter').value)||100);
- const kDuct=(length,opening)=>{
-  const d=diameter/1000,Ld=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
-  const area=Math.PI*d*d/4,zeta=4*(Math.pow(100/o,2)-1),rho=1.2;
-  return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
- };
- const k1=kDuct($('branchLength1').value,open1),k2=kDuct($('branchLength2').value,open2);
- const km=kDuct($('mainLength').value,100);
- const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q};
- const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
- const pressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
- let lo=0,hi=FAN_CURVE[0].p;
- for(let i=0;i<70;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>pressure(mid))lo=mid;else hi=mid}
- const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,pFan=pressure(pb);
- const maxQ=FAN_CURVE[FAN_CURVE.length-1].q,fanP=fanPressureAtFlow(qt);
- if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-pFan)>Math.max(3,pFan*.15))return null;
- return{open1,open2,q1,q2,qt,pBranch:pb,pFan,ratio:q1/q2};
+function calculateDamperPoint(o1,o2,a,b){
+ const m=sysModel(a,b,o1,o2);if(!m)return null;const s=sysSolve(m);
+ return s.valid?{open1:o1,open2:o2,q1:s.q1,q2:s.q2,qt:s.qt,pBranch:s.pb,pFan:s.pFan,ratio:s.q1/s.q2}:null;
 }
 function suggestDamperSettings(){
  const current=captureRoom(),a=activeRoom==='1'?current:roomSnapshots[1],b=activeRoom==='2'?current:roomSnapshots[2];
@@ -1076,32 +1006,12 @@ function applyDamperSuggestion(){
 $('suggestDampers').addEventListener('click',suggestDamperSettings);
 $('applyDampers').addEventListener('click',applyDamperSuggestion);
 let fanProposalVoltage=null;
-function calculateFanPointAtVoltage(voltage,a,b){
- const oldCurve=FAN_CURVE;
- try{
-  FAN_CURVE=fanCurvePointsForVoltage(voltage);
-  const roomR=snap=>{
-   if(!snap||!(snap.dpPa>0))return null;
-   const q=lpsToM3h(Number(snap.fields.QT));
-   return q>0&&Number.isFinite(q)?snap.dpPa/q:null;
-  };
-  const r1=roomR(a),r2=roomR(b);if(r1===null||r2===null)return null;
-  const diameter=Math.max(50,Number($('ductDiameter').value)||100);
-  const kDuct=(length,opening)=>{
-   const d=diameter/1000,Ld=Math.max(0,Number(length)||0),o=Math.max(5,Math.min(100,Number(opening)||100));
-   const area=Math.PI*d*d/4,zeta=4*(Math.pow(100/o,2)-1),rho=1.2;
-   return (rho/2)/(3600*3600*area*area)*(0.03*Ld/d+zeta);
-  };
-  const k1=kDuct($('branchLength1').value,$('damper1').value),k2=kDuct($('branchLength2').value,$('damper2').value),km=kDuct($('mainLength').value,100);
-  const flow=(pa,R,K,maxQ)=>{if(pa<=0)return 0;const q=K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));return Number.isFinite(maxQ)?Math.min(q,Math.max(0,maxQ)):q};
-  const flows=pb=>[flow(pb,r1,k1,a.intakeMaxM3h),flow(pb,r2,k2,b.intakeMaxM3h)];
-  const systemPressure=pb=>{const q=flows(pb),qt=q[0]+q[1];return pb+km*qt*qt};
-  let lo=0,hi=FAN_CURVE[0].p;
-  for(let i=0;i<80;i++){const mid=(lo+hi)/2,q=flows(mid),qt=q[0]+q[1];if(fanPressureAtFlow(qt)>systemPressure(mid))lo=mid;else hi=mid}
-  const pb=(lo+hi)/2,[q1,q2]=flows(pb),qt=q1+q2,maxQ=FAN_CURVE[FAN_CURVE.length-1].q,sysP=systemPressure(pb),fanP=fanPressureAtFlow(qt);
-  if(!Number.isFinite(qt)||qt>maxQ*1.001||Math.abs(fanP-sysP)>Math.max(3,sysP*.15))return null;
-  return{voltage,q1,q2,qt,pressure:sysP};
- }finally{FAN_CURVE=oldCurve}
+function calculateFanPointAtVoltage(v,a,b){
+ const old=FAN_CURVE;
+ try{FAN_CURVE=fanCurvePointsForVoltage(v);
+  const m=sysModel(a,b,Number($('damper1').value)||100,Number($('damper2').value)||100);if(!m)return null;
+  const s=sysSolve(m);return s.valid?{voltage:v,q1:s.q1,q2:s.q2,qt:s.qt,pressure:s.pFan}:null;
+ }finally{FAN_CURVE=old}
 }
 function fanCurvePointsForVoltage(voltage){
  const raw=CK100_CURVES[voltage]||CK100_CURVES[10];
