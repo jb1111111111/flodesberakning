@@ -283,9 +283,15 @@ function solve(){
 }
 function setOperatingQ(q){
  const target=q>0?q:lpsToM3s(gv('QT'));
- if(!(target>0)||Math.abs(P.Q-target)<=Math.max(1e-9,target*1e-4))return;
- qOverride=q>0?q:0;applyingSharedFlow=true;
- try{solve();draw()}finally{applyingSharedFlow=false}
+ if(!(target>0))return;
+ const changed=Math.abs(P.Q-target)>Math.max(1e-9,target*1e-4);
+ // Total tilluft-fältet är samma driftflöde som den aktiva simuleringen.
+ const lps=m3sToLps(target);
+ if(Number.isFinite(lps)&&Math.abs(gv('QT')-lps)>Math.max(.001,lps*1e-4))$('QT').value=lps.toFixed(3);
+ qOverride=q>0?q:0;
+ if(!changed)return;
+ applyingSharedFlow=true;
+ try{solve();draw();roomSnapshots[activeRoom]=captureRoom()}finally{applyingSharedFlow=false}
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
