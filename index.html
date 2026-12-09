@@ -695,22 +695,42 @@ async function optimizeFlow(){
     const qe=eqVent();
     return qe.reduce((sum,value)=>sum+value,0)/qe.length;
   };
-  const need=()=>{
-    const average=meanVent();
-    return average>0?P.Q*P.rv/average:Infinity;
+  const evaluate=q=>{
+    $('QT').value=m3sToLps(q).toFixed(5);
+    quickSolve();
+    return meanVent();
   };
-  let capped=false;
+  let capped=false,iterations=0;
   try{
     if(!cntInl())throw new Error('Placera minst en tilluftspunkt först. Den här knappen ändrar inte tilluftsplaceringar.');
+    const baseQ=P.rv*P.area,capQ=5*baseQ,minQ=Math.max(1e-7,Math.min(baseQ*.001,capQ*.001));
+    const lowVent=evaluate(minQ);
+    if(!(lowVent>0))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
+    if(lowVent>=P.rv){
+      $('QT').value=m3sToLps(minQ).toFixed(3);
+    }else{
+      const highVent=evaluate(capQ);
+      if(highVent<P.rv){
+        capped=true;$('QT').value=m3sToLps(capQ).toFixed(3);
+      }else{
+        let lo=minQ,hi=capQ;
+        for(let i=0;i<24;i++){
+          const mid=(lo+hi)/2,v=evaluate(mid);iterations++;
+          if(v>=P.rv)hi=mid;else lo=mid;
+        }
+        $('QT').value=m3sToLps(hi).toFixed(3);
+      }
+    }
     quickSolve();
-    const required=need();
-    if(!Number.isFinite(required))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
-    const baseQ=P.rv*P.area,capQ=5*baseQ;capped=required>capQ;
-    $('QT').value=Math.max(.001,m3sToLps(Math.min(required,capQ))).toFixed(3);
-    solve();const averageVent=meanVent();
+    const finalAverage=meanVent();
+    // Visa och spara samma avrundade flöde som användaren faktiskt får i fältet.
+    $('QT').value=m3sToLps(P.Q).toFixed(3);
+    solve();
+    const verifiedAverage=meanVent();
     if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
     draw();
-    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Genomsnittlig ventilation når '+(averageVent/P.rv*100).toFixed(0)+' % av riktvärdet. Tilluftspunkter och lister är oförändrade.'+(capped?' OBS: beräknat behov översteg 5 × riktvärdesflödet. Flödet begränsades därför till denna gräns. Lokala områden med låg ventilation kan fortfarande finnas och visas separat i visualiseringen.':' Lokala områden med låg ventilation visas separat i visualiseringen.');
+    const achieved=verifiedAverage/P.rv*100;
+    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Genomsnittlig ventilation når '+achieved.toFixed(0)+' % av riktvärdet.'+(capped?' OBS: riktvärdet nåddes inte inom gränsen 5 × grundflödet.':' Målet söktes numeriskt med '+iterations+' iterationer och kontrollerades efter avrundning. ')+(verifiedAverage<P.rv*.995?' Det avrundade slutflödet ligger något under målet; öka QT marginellt om full måluppfyllelse krävs.':'')+' Tilluftspunkter och lister är oförändrade. Lokala områden med låg ventilation visas separat.';
   }catch(e){m.textContent='Optimeringen avbröts: '+e.message;solve();draw()}
   finally{busy=false;btn.disabled=false;$('opt').disabled=false;$('optlists').disabled=false;$('start').disabled=false}
 }
