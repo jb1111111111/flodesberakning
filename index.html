@@ -168,7 +168,15 @@ function runTests(){
   pass('Listflöde till trycklösarens källterm',Math.abs(normalizedSlotSource-TOT)<1e-10,'12,4 m³/h omvandlas till m³/s innan flödet normaliseras; källtermen ska bli TOT, inte 3 600 × TOT.');
   const floorCornerLinks=[[nz,nz,[[nz-1,nz],[nz,nz-1]]],[nz,nz+nx-1,[[nz-1,nz+nx-1],[nz,nz+nx]]],[nz+ny-1,nz,[[nz+ny,nz],[nz+ny-1,nz-1]]],[nz+ny-1,nz+nx-1,[[nz+ny,nz+nx-1],[nz+ny-1,nz+nx]]]];
   const floorCornerLinkCount=floorCornerLinks.reduce((n,[r,c,links])=>n+links.filter(([wr,wc])=>act(wr,wc)).length,0);
-  pass('Hörnens två golvanslutningar förstärks',floorCornerLinkCount===8,'Aktiva anslutningar vid fyra hörn: '+floorCornerLinkCount+' av 8.');
+  build();
+  const edgeWeight=(i,j)=>{for(let k=0;k<NBn[i];k++)if(NBj[i*4+k]===j)return NBw[i*4+k];return 0};
+  let strengthened=0,symmetric=true,neighbourLinks=0;
+  for(const [r,c,links] of floorCornerLinks){const i=id(r,c);for(const [wr,wc] of links){if(!act(wr,wc))continue;const j=id(wr,wc),a=edgeWeight(i,j),b=edgeWeight(j,i),base=2*kc[i]*kc[j]/(kc[i]+kc[j])*P.jw;if(a>base+1e-12)strengthened++;if(Math.abs(a-b)>1e-10*Math.max(1,a,b))symmetric=false;}
+    const inward=[[r===nz? r+1:r-1,c],[r,c===nz?c+1:c-1]];
+    for(const [nr,nc] of inward){if(act(nr,nc)&&edgeWeight(i,id(nr,nc))>0)neighbourLinks++;}
+  }
+  pass('Hörnens golv-väggslänkar förstärks symmetriskt',floorCornerLinkCount===8&&strengthened===8&&symmetric,'Förstärkta länkar: '+strengthened+'/8; samma konduktans i båda riktningarna: '+(symmetric?'ja':'nej')+'.');
+  pass('Hörnpåverkan kan spridas till närliggande golvceller',neighbourLinks===8,'Öppna länkar från hörnceller till närmaste golvceller: '+neighbourLinks+'/8. Dessa ingår i samma trycknät och räknas om tillsammans.');
   const cornerFactorTest=cornerLinkFactor();
    pass('Geometriskt hörnmotstånd',Number.isFinite(cornerFactorTest)&&cornerFactorTest>0&&cornerFactorTest<=1,'Relativ konduktans '+cornerFactorTest.toFixed(4)+' från 10 mm × '+(P.H*1000).toFixed(2)+' mm och 20 mm flödesväg.');
    const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
