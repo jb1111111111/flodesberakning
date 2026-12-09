@@ -45,7 +45,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
 <label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
 <div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
-<fieldset><legend>Fläkt- och zonkapacitet – Östberg CK 100 C1 EC</legend><label>Fläktens styrsignal <select id="fanVoltage"><option value="2">2 V</option><option value="4">4 V</option><option value="6">6 V</option><option value="8">8 V</option><option value="10" selected>10 V (max)</option></select></label>
+<fieldset><legend>Fläkt- och zonkapacitet – Östberg CK 100 C1 EC</legend><label>Fläktens styrsignal (V) <input id="fanVoltage" type="number" min="2" max="10" step="0.2" value="10"></label>
 <div style="margin-top:6px"><button id="suggestFan" type="button">Föreslå fläktinställning</button><button id="applyFan" type="button" disabled>Tillämpa fläktinställning</button><div id="fanProposal" style="font-size:13px;line-height:1.55;margin-top:6px"></div></div>
 <div id="fanCapacity" style="font-size:13px;line-height:1.55">Kapaciteten visas när en aktiv tilluft–utsug-väg finns.</div>
 <canvas id="fanCurve" width="520" height="210" style="width:100%;max-width:520px;height:auto;margin-top:6px"></canvas>
@@ -345,9 +345,27 @@ const CK100_CURVES={
   8:[[0,410],[36,365],[72,285],[108,175],[234,0]],
   10:[[0,595],[72,545],[144,485],[216,410],[288,300],[360,95],[371,0]]
 };
+function rawFanPressure(raw,q){
+ if(q<=0)return raw[0][1];
+ if(q>=raw[raw.length-1][0])return 0;
+ for(let i=1;i<raw.length;i++)if(q<=raw[i][0]){
+  const [q0,p0]=raw[i-1],[q1,p1]=raw[i],t=(q-q0)/(q1-q0);
+  return p0+(p1-p0)*t;
+ }
+ return 0;
+}
+function fanCurvePointsForVoltage(voltage){
+ const v=Math.max(2,Math.min(10,Number(voltage)||10)),lo=2+2*Math.floor((v-2)/2),hi=Math.min(10,lo+2),t=(v-lo)/Math.max(1e-9,hi-lo);
+ const a=CK100_CURVES[lo],b=CK100_CURVES[hi],maxQ=CK100_CURVES[10].at(-1)[0],points=[];
+ for(let q=0;q<=maxQ;q+=1){
+  const pa=rawFanPressure(a,q),pb=rawFanPressure(b,q);
+  points.push({q,p:pa+(pb-pa)*t});
+ }
+ if(points[points.length-1].q<maxQ)points.push({q:maxQ,p:0});
+ return points;
+}
 function fanCurvePoints(){
- const voltage=Number($('fanVoltage')?.value)||10,raw=CK100_CURVES[voltage]||CK100_CURVES[10];
- return raw.map(([q,p])=>({q,p}));
+ return fanCurvePointsForVoltage(Number($('fanVoltage')?.value)||10);
 }
 let FAN_CURVE=fanCurvePoints();
 function fanPressureAtFlow(q){
@@ -1021,10 +1039,6 @@ function calculateFanPointAtVoltage(v,a,b){
   const s=sysSolve(m);return s.valid?{voltage:v,q1:s.q1,q2:s.q2,qt:s.qt,pressure:s.pFan}:null;
  }finally{FAN_CURVE=old}
 }
-function fanCurvePointsForVoltage(voltage){
- const raw=CK100_CURVES[voltage]||CK100_CURVES[10];
- return raw.map(([q,p])=>({q,p}));
-}
 function suggestFanSetting(){
  const current=captureRoom(),a=activeRoom==='1'?current:roomSnapshots[1],b=activeRoom==='2'?current:roomSnapshots[2],el=$('fanProposal');
  if(!a||!b||!(a.dpPa>0)||!(b.dpPa>0)){
@@ -1035,13 +1049,13 @@ function suggestFanSetting(){
  if(!(target1>0&&target2>0&&Number.isFinite(target1)&&Number.isFinite(target2))){
   el.textContent='Kontrollera rummens inställda referensflöden.';return;
  }
- const points=[2,4,6,8,10].map(v=>calculateFanPointAtVoltage(v,a,b)).filter(Boolean);
+ const points=Array.from({length:41},(_,i)=>Number((2+i*.2).toFixed(1))).map(v=>calculateFanPointAtVoltage(v,a,b)).filter(Boolean);
  const adequate=points.find(p=>p.q1>=target1&&p.q2>=target2);
  const point10=points.find(p=>p.voltage===10);
  const best=adequate||point10||points[points.length-1];
  if(!best||(!adequate&&!point10)){el.textContent='Ingen tillräcklig och verifierad driftpunkt kunde beräknas på fläktkurvan. Appen avstår från att föreslå en styrsignal. Kontrollera QT och kanal-/spjällinställningar.';fanProposalVoltage=null;$('applyFan').disabled=true;return}
  fanProposalVoltage=best.voltage;$('applyFan').disabled=false;
- const status=adequate?' – lägsta beräknade styrsignal som täcker båda rummens behov':' – 10 V ger ändå inte tillräckligt flöde';
+ const status=adequate?' – lägsta beräknade styrsignal i steg om 0,2 V som täcker båda rummens behov':' – 10 V ger ändå inte tillräckligt flöde';
  el.innerHTML='<b>Förslag: '+best.voltage+' V'+status+'</b><br>'+
   'Beräknade grenflöden: rum 1 '+best.q1.toFixed(1)+' m³/h (behov '+target1.toFixed(1)+'), rum 2 '+best.q2.toFixed(1)+' m³/h (behov '+target2.toFixed(1)+').<br>'+
   'Totalt '+best.qt.toFixed(1)+' m³/h vid uppskattat fläkttryck '+best.pressure.toFixed(0)+' Pa.<br>'+
