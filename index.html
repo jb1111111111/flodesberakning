@@ -1065,7 +1065,7 @@ function loadRoom(which){
  }
  init();refresh();
  if(snap){for(const [k,a] of Object.entries(snap.arrays)){if(({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD,tT,tL})[k]?.length===a.length)({inl,inletWeight,slotInlet,snk,bR,bD,autoBR,autoBD,tR,tD,tT,tL})[k].set(a)}if(!snap.arrays.inletWeight)for(const i of cells)if(inl[i])inletWeight[i]=1;if(!snap.arrays.slotInlet)for(const i of cells)if(inl[i]&&inletWeight[i]>0&&inletWeight[i]<.999)slotInlet[i]=1;}
- if(!snap){inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3)}
+ if(!snap){inl.fill(0);inletWeight.fill(0);slotInlet.fill(0);snk.fill(0);snk[id(nz,nz)]=1;bR.fill(0);bD.fill(0);autoBR.fill(0);autoBD.fill(0);$('QT').value=(m3hToLps(gv('RV')*ventilatedArea())).toFixed(3)}
  activeRoom=which;
  params();solve();draw();
  roomSnapshots[which]=captureRoom();
@@ -1176,9 +1176,9 @@ $('fanVoltage').addEventListener('change',()=>{FAN_CURVE=fanCurvePoints();damper
 
 const savedProject=(()=>{try{const raw=localStorage.getItem(PROJECT_KEY);return raw?JSON.parse(raw):null}catch(e){return null}})();
 if(savedProject&&savedProject.version===1&&savedProject.rooms&&savedProject.rooms[1]){
- try{restoreProject(savedProject)}catch(e){init();refresh();$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3);solve();draw();updateSharedSummary();$('saveStatus').textContent='Kunde inte läsa autosparat projekt.'}
+ try{restoreProject(savedProject)}catch(e){init();refresh();$('QT').value=(m3hToLps(gv('RV')*ventilatedArea())).toFixed(3);solve();draw();updateSharedSummary();$('saveStatus').textContent='Kunde inte läsa autosparat projekt.'}
 }else{
- init();refresh();$('QT').value=(m3hToLps(gv('RV')*cells.length*cs*cs)).toFixed(3);solve();draw();updateSharedSummary();
+ init();refresh();$('QT').value=(m3hToLps(gv('RV')*ventilatedArea())).toFixed(3);solve();draw();updateSharedSummary();
  roomSnapshots[1]=captureRoom();
  scheduleSave();
 }
