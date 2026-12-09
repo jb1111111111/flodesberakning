@@ -43,7 +43,7 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <fieldset><legend>Plaston (väggar, och golv om plaston valts) och flöde</legend>
 <label>Spalthöjd (mm) <input id="H" type="number" value="6" step="1" min="1"></label><label>Pelardiameter (mm) <input id="D" type="number" value="10" step="1" min="1"></label><label>Pelare, andel av yta (%) <input id="PHI" type="number" value="50" step="5" min="1" max="90"></label><label>Totalt luftflöde (l/s) <input id="QT" type="number" value="1.08" step="0.1" min="0.001"></label><label>Riktvärde (m³/h per m² yta) <input id="RV" type="number" value="0.15" step="0.01" min="0.001"></label><button id="setq">Sätt flöde efter riktvärde (golv + väggar)</button></fieldset>
 <fieldset><legend>Verklighetsfaktorer (försämring jämfört med idealmodellen)</legend>
-<label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Genomsläpp i hörnkopplingar (%) <input id="JF" type="number" value="50" step="10" min="5" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
+<label>Verklig spalthöjd (% av nominell) <input id="HE" type="number" value="90" step="5" min="30" max="100"></label><label>Slumpvariation i spalten (± %) <input id="VAR" type="number" value="25" step="5" min="0" max="80"></label><label>Genomsläpp golv↔vägg (%) <input id="JW" type="number" value="25" step="5" min="1" max="100"></label><label>Mönster <input id="SEED" type="number" value="1" step="1" style="width:50px"></label><button id="rnd">Nytt mönster</button></fieldset>
 <div style="font-size:13px;color:var(--mut);margin-top:6px"><span style="background:rgba(255,120,0,.45);padding:0 6px">×</span> = död zon (under 25 % av medianhastigheten; med luftspalt jämförs golv och väggar mot var sin median). Turkos linje = kopplat hörn.<div id="lg" style="margin-top:4px"></div></div><div id="fl" style="font-size:13px;margin-top:6px"></div>
 <fieldset><legend>Fläkt- och zonkapacitet – Östberg CK 100 C1 EC</legend><label>Fläktens styrsignal (V) <input id="fanVoltage" type="number" min="2" max="10" step="0.2" value="10"></label>
 <div style="margin-top:6px"><button id="suggestFan" type="button">Föreslå fläktinställning</button><button id="applyFan" type="button" disabled>Tillämpa fläktinställning</button><div id="fanProposal" style="font-size:13px;line-height:1.55;margin-top:6px"></div></div>
@@ -100,12 +100,12 @@ function refresh(){
   if(!cells.some(i=>snk[i]))snk[id(nz,nz)]=1;
 }
 function params(){
-  const fe=gv('HE')/100,vr=gv('VAR')/100,jf=gv('JF')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=qOverride>0?qOverride:lpsToM3s(gv('QT')),rv=gv('RV')/3600;
-  P.ok=H>0&&D>0&&phi>0&&phi<1&&Q>0&&gap>0&&rv>0&&fe>0&&vr>=0&&vr<.9&&jf>0&&jf<=1&&jw>0&&jw<=1;if(!P.ok)return;
+  const fe=gv('HE')/100,vr=gv('VAR')/100,jw=gv('JW')/100,seed=gv('SEED')||0,H=gv('H')/1000*fe,D=gv('D')/1000,phi=gv('PHI')/100,gap=gv('GAP')/100*fe,Q=qOverride>0?qOverride:lpsToM3s(gv('QT')),rv=gv('RV')/3600;
+  P.ok=H>0&&D>0&&phi>0&&phi<1&&Q>0&&gap>0&&rv>0&&fe>0&&vr>=0&&vr<.9&&jw>0&&jw<=1;if(!P.ok)return;
   const eps=1-phi,Tp=Math.pow(H,3)/12*Math.pow(eps,1.5);
   P.air=document.querySelector('input[name=ft]:checked').value==='air';
   const Tf=P.air?Math.pow(gap,3)/12:Tp;
-  Object.assign(P,{vr,jf,jw,seed,rv,H,D,phi,eps,gap,Q,Tp,kF:Tf/Tp,vsW:1/(H*eps),vsF:P.air?1/gap:1/(H*eps)});
+  Object.assign(P,{vr,jw,seed,rv,H,D,phi,eps,gap,Q,Tp,kF:Tf/Tp,vsW:1/(H*eps),vsF:P.air?1/gap:1/(H*eps)});
 }
 function seams(){
   const o=[],e=(k,a,b)=>on(k)&&wo[a]&&wo[b];
@@ -117,16 +117,25 @@ function seams(){
   }
   return o;
 }
+// Geometriskt hörnmotstånd: 10 mm in på vardera väggen, Platonspalthöjden
+// som kanalhöjd och 20 mm sammanlagd flödesväg. Rektangulärt tvärsnitt
+// jämförs med en normal väggcellskanal via hydraulisk diameter.
+function cornerLinkFactor(){
+  const leg=.01,H=Math.max(P.H,1e-6),L=2*leg,refW=Math.max(cs,1e-6);
+  const dh=2*leg*H/(leg+H),refDh=2*refW*H/(refW+H);
+  const gCorner=leg*H*dh*dh/L,gRef=refW*H*refDh*refDh/refW;
+  return Math.max(1e-5,Math.min(1,gCorner/Math.max(gRef,1e-30)));
+}
 function build(){
   NBn.fill(0);
   for(const i of cells){const hf=1+P.vr*rnd(((i/W/3)|0)*1000+(((i%W)/3)|0));kc[i]=(reg[i]===1?P.kF:1)*hf*hf*hf;vsc[i]=(reg[i]===1?P.vsF:P.vsW)/hf}
-  const add=(i,j,x,y)=>{const o=i*4+NBn[i]++;NBj[o]=j;NBx[o]=x;NBy[o]=y;NBw[o]=2*kc[i]*kc[j]/(kc[i]+kc[j])*(reg[i]===reg[j]?1:reg[i]===1||reg[j]===1?P.jw:P.jf)};
+  const add=(i,j,x,y,factor=null)=>{const o=i*4+NBn[i]++;NBj[o]=j;NBx[o]=x;NBy[o]=y;const f=factor===null?(reg[i]===reg[j]?1:reg[i]===1||reg[j]===1?P.jw:1):factor;NBw[o]=2*kc[i]*kc[j]/(kc[i]+kc[j])*f};
   for(const i of cells){const r=(i/W)|0,c=i-r*W;
     if(act(r,c+1)&&!bR[i])add(i,i+1,1,0);
     if(act(r,c-1)&&!bR[i-1])add(i,i-1,-1,0);
     if(act(r+1,c)&&!bD[i])add(i,i+W,0,1);
     if(act(r-1,c)&&!bD[i-W])add(i,i-W,0,-1);}
-  for(const s of seams()){add(s[0],s[3],s[1],s[2]);add(s[3],s[0],s[4],s[5])}
+  const cornerFactor=cornerLinkFactor();for(const s of seams()){add(s[0],s[3],s[1],s[2],cornerFactor);add(s[3],s[0],s[4],s[5],cornerFactor)}
   const seen=new Uint8Array(G);flowCells=[];
   for(const start of cells)if(!seen[start]){
     const component=[start];seen[start]=1;let hasInlet=false,hasExhaust=false;
@@ -144,7 +153,9 @@ function runTests(){
   pass('Enhetsomvandling luftflöde',Math.abs(lpsToM3h(1)-3.6)<1e-12&&Math.abs(m3hToM3s(3600)-1)<1e-12&&Math.abs(m3hToLps(3.6)-1)<1e-12&&Math.abs(m3sToLps(.001)-1)<1e-12,'1 l/s = 3,6 m³/h = 0,001 m³/s; omvandlingar mellan l/s, m³/h och m³/s kontrolleras.');
   const normalizedSlotSource=TOT*m3hToM3s(12.4)/lpsToM3s(12.4/3.6);
   pass('Listflöde till trycklösarens källterm',Math.abs(normalizedSlotSource-TOT)<1e-10,'12,4 m³/h omvandlas till m³/s innan flödet normaliseras; källtermen ska bli TOT, inte 3 600 × TOT.');
-  const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
+  const cornerFactorTest=cornerLinkFactor();
+   pass('Geometriskt hörnmotstånd',Number.isFinite(cornerFactorTest)&&cornerFactorTest>0&&cornerFactorTest<=1,'Relativ konduktans '+cornerFactorTest.toFixed(4)+' från 10 mm × '+(P.H*1000).toFixed(2)+' mm och 20 mm flödesväg.');
+   const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
   pass('Fläktkurvor monotona och ändliga',fanCurvesOK,'Kontrollerar flödesordning, icke-negativa tryck och ändpunkter för alla styrsignaler.');
   solve();
   pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
@@ -456,7 +467,7 @@ function phys(L){
   flowCells.forEach((i,k)=>{const fa=P.air&&reg[i]===1,v=L.sp[k]*unit/cs;gr[fa?1:0].push([v,rho*v*(fa?2*P.gap:Dh)/mu])});
   const st=(a,j)=>{const x=a.map(e=>e[j]).sort((m,n)=>m-n);return[x.reduce((s,v)=>s+v,0)/x.length,x[Math.min(x.length-1,Math.ceil(.95*x.length)-1)],x[x.length-1]]};
   const fmt=(t,a)=>{if(!a.length)return'';const v=st(a,0),R=st(a,1);return `${t}: hastighet medel ${fv(v[0])}, P95 ${fv(v[1])}, max ${fv(v[2])}; Reynolds medel ${Math.round(R[0])}, P95 ${Math.round(R[1])}, max ${Math.round(R[2])}. `};
-  pr.textContent=`Modell: golv ${nx}×${ny} celler (${(nx*cs).toFixed(2)}×${(ny*cs).toFixed(2)} m), väggar ${nz} celler höga (${(nz*cs).toFixed(2)} m), ${(cs*100).toFixed(0)} cm per cell. Totalflöde ${(P.Q*3600).toFixed(2)} m³/h = ${(P.Q*3600/(Math.max(1,flowCells.length)*cs*cs)).toFixed(3)} m³/h per m² ventilerad yta (golv + påslagna väggar, ${(flowCells.length*cs*cs).toFixed(1)} m²; riktvärde ${(P.rv*3600).toFixed(2)}). Pelarraster ca ${(a*1000).toFixed(1)} mm, hydraulisk diameter ${(Dh*1000).toFixed(1)} mm. Tryckfall från tilluft till utsug: ca ${(()=>{const d=pmax*unit*mu/P.Tp;return d.toFixed(d<1?3:1)})()} Pa. `+fmt(P.air?'Väggar (plaston)':'Plaston',gr[0])+fmt(`Golv (luftspalt ${(P.gap*100).toFixed(1)} cm)`,gr[1])+`Verklighetsfaktorer: effektiv spalthöjd ${(H*1000).toFixed(1)} mm, slumpvariation ±${(P.vr*100).toFixed(0)} %, genomsläpp golv↔vägg ${(P.jw*100).toFixed(0)} %, i hörnkopplingar ${(P.jf*100).toFixed(0)} %. `+'Reynolds-talet är vägledande. '+(P.converged?'Trycklösaren konvergerade efter '+P.iterations+' iterationer.':'VARNING: trycklösaren nådde inte konvergensgränsen efter '+P.iterations+' iterationer; resultatet är osäkert.');
+  pr.textContent=`Modell: golv ${nx}×${ny} celler (${(nx*cs).toFixed(2)}×${(ny*cs).toFixed(2)} m), väggar ${nz} celler höga (${(nz*cs).toFixed(2)} m), ${(cs*100).toFixed(0)} cm per cell. Totalflöde ${(P.Q*3600).toFixed(2)} m³/h = ${(P.Q*3600/(Math.max(1,flowCells.length)*cs*cs)).toFixed(3)} m³/h per m² ventilerad yta (golv + påslagna väggar, ${(flowCells.length*cs*cs).toFixed(1)} m²; riktvärde ${(P.rv*3600).toFixed(2)}). Pelarraster ca ${(a*1000).toFixed(1)} mm, hydraulisk diameter ${(Dh*1000).toFixed(1)} mm. Tryckfall från tilluft till utsug: ca ${(()=>{const d=pmax*unit*mu/P.Tp;return d.toFixed(d<1?3:1)})()} Pa. `+fmt(P.air?'Väggar (plaston)':'Plaston',gr[0])+fmt(`Golv (luftspalt ${(P.gap*100).toFixed(1)} cm)`,gr[1])+`Verklighetsfaktorer: effektiv spalthöjd ${(H*1000).toFixed(1)} mm, slumpvariation ±${(P.vr*100).toFixed(0)} %, genomsläpp golv↔vägg ${(P.jw*100).toFixed(0)} %. `+'Reynolds-talet är vägledande. '+(P.converged?'Trycklösaren konvergerade efter '+P.iterations+' iterationer.':'VARNING: trycklösaren nådde inte konvergensgränsen efter '+P.iterations+' iterationer; resultatet är osäkert.');
 }
 async function optimize(fresh,doInlets=true,doLists=true){
   const m=$('m'),btn=$('opt'),MS=Math.max(1,Math.min(6,parseInt($('MS').value)||2));
@@ -901,7 +912,7 @@ $('opt').onclick=()=>optimize(false,true,false);$('optlists').onclick=()=>optimi
 for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
-for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED','slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd'])$(k).oninput=redo;
+for(const k of ['H','D','PHI','QT','RV','HE','VAR','JW','SEED','slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd'])$(k).oninput=redo;
 // Manuell QT ska ersätta tidigare fläktkopplat qOverride; annars fortsätter solve() att använda det gamla driftflödet.
 $('QT').oninput=()=>{if(busy)return;qOverride=0;redo();updateSharedSummary();scheduleSave()};
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
@@ -964,7 +975,7 @@ for(const id_ of ['clri','clr','clru','start','opt','optlists','optflow','setq',
 cv.addEventListener('pointerup',()=>setTimeout(scheduleSave,100));
 
 let activeRoom='1',applyingSharedFlow=false;
-const roomFieldIds=['slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd','X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','JF','SEED','MS'];
+const roomFieldIds=['slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd','X','Y','Z','CS','wN','wS','wW','wE','typeN','typeS','typeW','typeE','ML','sNW','sNE','sSW','sSE','GAP','H','D','PHI','QT','RV','HE','VAR','JW','SEED','MS'];
 function captureRoom(){
  const fields={};
  for(const id_ of roomFieldIds){const e=$(id_);if(e)fields[id_]=e.type==='checkbox'?e.checked:e.value}
