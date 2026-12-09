@@ -473,7 +473,9 @@ function sysModel(a,b,o1,o2){
  if(!(a&&b&&a.roomA>0&&b.roomA>0))return null;
  const d=Math.max(50,Number($('ductDiameter').value)||100)/1000,ar=Math.PI*d*d/4;
  const kD=(len,op)=>{const Ld=Math.max(0,Number(len)||0),o=Math.max(5,Math.min(100,Number(op)||100));return .6/(3600*3600*ar*ar)*(0.03*Ld/d+4*(Math.pow(100/o,2)-1))};
- return{r1:a.roomA,r2:b.roomA,k1:kD($('branchLength1').value,o1)+(a.roomB||0),k2:kD($('branchLength2').value,o2)+(b.roomB||0),km:kD($('mainLength').value,100)};
+ const duct1=kD($('branchLength1').value,o1),duct2=kD($('branchLength2').value,o2);
+ const roomB1=Math.max(0,a.roomB||0),roomB2=Math.max(0,b.roomB||0);
+ return{r1:a.roomA,r2:b.roomA,roomB1,roomB2,duct1,duct2,k1:duct1+roomB1,k2:duct2+roomB2,km:kD($('mainLength').value,100)};
 }
 function sysSolve(m){
  const flow=(pa,R,K)=>pa<=0?0:K<1e-14?pa/R:2*pa/(R+Math.sqrt(R*R+4*K*pa));
@@ -515,11 +517,21 @@ function updateFanCapacity(){
   }
   const {q1,q2,qt,pb:pBranch,pFan}=s,pMain=m.km*qt*qt,dp1=m.r1*q1+m.k1*q1*q1,dp2=m.r2*q2+m.k2*q2*q2;
   const f1=Number(a.fields.X)*Number(a.fields.Y),f2=Number(b.fields.X)*Number(b.fields.Y);
-  el.innerHTML='<b>Gemensam driftpunkt för båda rummen:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (CK 100 C1 EC, '+$('fanVoltage').value+' V)<br>'+
-    'Rum 1: '+f1.toFixed(2)+' m² · grenflöde '+q1.toFixed(1)+' m³/h · grenfall inkl. inlopp '+dp1.toFixed(1)+' Pa<br>'+
-    'Rum 2: '+f2.toFixed(2)+' m² · grenflöde '+q2.toFixed(1)+' m³/h · grenfall inkl. inlopp '+dp2.toFixed(1)+' Pa<br>'+
-    'Gemensamt huvudrör: '+pMain.toFixed(1)+' Pa · tryck vid grenarnas fördelning: '+pBranch.toFixed(1)+' Pa<br>'+
-    '<span style="color:var(--mut)">Rummets motstånd är Δp = a·Q + b·Q²: matrisdelen är linjär (laminär spalt), inloppsdelen (don/slitsar) kvadratisk. Rör- och spjällförluster är uppskattade. Fläktkurvan är ungefärligt avläst. Rummens kartor räknas om vid respektive grenflöde.</span>';
+  const area1=ventilatedAreaFromFields(a.fields),area2=ventilatedAreaFromFields(b.fields);
+  const need1=area1*(Number(a.fields.RV)||0),need2=area2*(Number(b.fields.RV)||0),needTotal=need1+need2;
+  const needRoom1=m.r1*need1+m.roomB1*need1*need1,needRoom2=m.r2*need2+m.roomB2*need2*need2;
+  const needDuct1=m.duct1*need1*need1,needDuct2=m.duct2*need2*need2;
+  const needBranch1=needRoom1+needDuct1,needBranch2=needRoom2+needDuct2;
+  const needMain=m.km*needTotal*needTotal,needFan=Math.max(needBranch1,needBranch2)+needMain;
+  const availableAtNeed=fanPressureAtFlow(needTotal),pressureMargin=availableAtNeed-needFan;
+  const branchMismatch=Math.abs(needBranch1-needBranch2);
+  el.innerHTML='<b>Modellberäknad driftpunkt:</b> '+qt.toFixed(1)+' m³/h vid '+pFan.toFixed(1)+' Pa (CK 100 C1 EC, '+$('fanVoltage').value+' V)<br>'+
+    'Rum 1: '+f1.toFixed(2)+' m² · beräknat grenflöde '+q1.toFixed(1)+' m³/h · tryckfall rum '+(m.r1*q1+m.roomB1*q1*q1).toFixed(1)+' Pa · grenrör/spjäll '+(m.duct1*q1*q1).toFixed(1)+' Pa<br>'+
+    'Rum 2: '+f2.toFixed(2)+' m² · beräknat grenflöde '+q2.toFixed(1)+' m³/h · tryckfall rum '+(m.r2*q2+m.roomB2*q2*q2).toFixed(1)+' Pa · grenrör/spjäll '+(m.duct2*q2*q2).toFixed(1)+' Pa<br>'+
+    'Huvudrör: '+pMain.toFixed(1)+' Pa · gemensamt grenundertryck: '+pBranch.toFixed(1)+' Pa<br>'+
+    '<b>Kontroll mot riktvärdet:</b> rum 1 '+need1.toFixed(1)+' m³/h, rum 2 '+need2.toFixed(1)+' m³/h (totalt '+needTotal.toFixed(1)+' m³/h).<br>'+
+    'Beräknat tryckbehov vid riktvärdesflödet: rum 1 '+needBranch1.toFixed(1)+' Pa, rum 2 '+needBranch2.toFixed(1)+' Pa; huvudrör '+needMain.toFixed(1)+' Pa. Fläktens tillgängliga tryck vid '+needTotal.toFixed(1)+' m³/h: '+availableAtNeed.toFixed(1)+' Pa. Marginal mot högsta grenbehovet: '+(pressureMargin>=0?'+':'')+pressureMargin.toFixed(1)+' Pa.<br>'+
+    '<span style="color:var(--mut)">'+(branchMismatch>1?'Grenarnas tryckbehov skiljer '+branchMismatch.toFixed(1)+' Pa vid riktvärdesflödet; spjällbalansering behövs för att nå båda flödena samtidigt. ':'Grenarnas tryckbehov är relativt väl balanserade vid riktvärdesflödet. ')+(pressureMargin>=0?'Fläktkurvan visar tillräckligt tryck i denna förenklade kontroll.':'Fläktkurvan visar inte tillräckligt tryck för riktvärdesflödet med nuvarande modell och inställning. ')+'Kontrollen är modellbaserad, inte en uppmätt eller verifierad driftpunkt. Fläktkurvan är ungefärligt avläst; rums-, kanal- och spjällmotstånd är uppskattade.</span>';
   ctx.strokeStyle='#d97706';ctx.lineWidth=2;ctx.beginPath();
   const shut=FAN_CURVE[0].p;
   for(let i=0;i<=100;i++){const pb=shut*i/100,qs=s.flows(pb),q=qs[0]+qs[1],ps=s.sp(pb);if(i===0)ctx.moveTo(x(q),y(ps));else ctx.lineTo(x(q),y(ps))}
@@ -1228,9 +1240,9 @@ function updateSharedSummary(){
  const q1=f1?lpsToM3h(Number(f1.QT)):0,q2=f2?lpsToM3h(Number(f2.QT)):0;
  const total=q1+q2;
  const d1=Math.max(5,Math.min(100,Number($('damper1').value)||100)),d2=Math.max(5,Math.min(100,Number($('damper2').value)||100));
- $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: golv '+floor1.toFixed(2)+' m² + väggar '+wall1.toFixed(2)+' m² = '+area1.toFixed(2)+' m² · riktvärde '+ref1.toFixed(1)+' m³/h · inställt flöde '+q1.toFixed(1)+' m³/h'+
- '<br>Rum 2: golv '+floor2.toFixed(2)+' m² + väggar '+wall2.toFixed(2)+' m² = '+area2.toFixed(2)+' m² · riktvärde '+ref2.toFixed(1)+' m³/h · inställt flöde '+q2.toFixed(1)+' m³/h'+
- '<br><b>Sammanlagt riktvärde: '+(ref1+ref2).toFixed(1)+' m³/h · sammanlagt inställt flöde: '+total.toFixed(1)+' m³/h</b><br>Spjällöppning: gren 1 '+d1+' %, gren 2 '+d2+' %. Gemensam rördiameter Ø'+$('ductDiameter').value+' mm.';
+ $('sharedSummary').innerHTML='<b>Grunddata</b><br>Rum 1: golv '+floor1.toFixed(2)+' m² + väggar '+wall1.toFixed(2)+' m² = '+area1.toFixed(2)+' m² · riktvärde '+ref1.toFixed(1)+' m³/h · modellberäknat flöde '+q1.toFixed(1)+' m³/h'+
+ '<br>Rum 2: golv '+floor2.toFixed(2)+' m² + väggar '+wall2.toFixed(2)+' m² = '+area2.toFixed(2)+' m² · riktvärde '+ref2.toFixed(1)+' m³/h · modellberäknat flöde '+q2.toFixed(1)+' m³/h'+
+ '<br><b>Sammanlagt riktvärde: '+(ref1+ref2).toFixed(1)+' m³/h · sammanlagt modellberäknat flöde: '+total.toFixed(1)+' m³/h</b><br>Spjällöppning: gren 1 '+d1+' %, gren 2 '+d2+' %. Gemensam rördiameter Ø'+$('ductDiameter').value+' mm.';
  updateFanCapacity();
 }
 $('roomPicker').addEventListener('change',e=>{
