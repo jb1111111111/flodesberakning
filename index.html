@@ -878,6 +878,8 @@ for(const k of ['X','Y','Z','CS','wN','wS','wW','wE'])$(k).onchange=full;
 for(const k of ['typeN','typeS','typeW','typeE','ML'])$(k).onchange=redo;
 for(const k of ['sNW','sNE','sSW','sSE'])$(k).onchange=redo;
 for(const k of ['H','D','PHI','QT','RV','HE','VAR','JF','JW','SEED','slotLength','slotWidth','slotGap','slotCd','ordArea','ordCd'])$(k).oninput=redo;
+// Manuell QT ska ersätta tidigare fläktkopplat qOverride; annars fortsätter solve() att använda det gamla driftflödet.
+$('QT').oninput=()=>{if(busy)return;qOverride=0;redo();updateSharedSummary();scheduleSave()};
 $('rnd').onclick=()=>{if(busy)return;$('SEED').value=Math.floor(Math.random()*1000);redo()};
 $('setq').onclick=()=>{if(busy)return;solve();$('QT').value=m3hToLps(gv('RV')*cells.length*cs*cs).toFixed(3);redo()};
 $('GAP').oninput=()=>{$('gv').textContent=$('GAP').value+' cm';redo()};
