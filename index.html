@@ -57,10 +57,10 @@ fieldset{border:1px solid var(--grid);border-radius:6px;margin:6px 0;padding:2px
 <label>Gren 2 spjällöppning (%) <input id="damper2" type="number" value="100" min="5" max="100"></label><br><div style="margin:10px 0;padding:8px;border:1px solid var(--grid);border-radius:8px">
 <b>Finjustera önskat flöde per rum</b>
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-<span style="min-width:58px">Rum 1</span><button id="flow1Down" type="button" aria-label="Minska rum 1 med 0,5 liter per sekund">− 0,5</button><input id="targetFlow1" type="number" min="0.5" step="0.5" value="5" style="width:82px"> l/s<button id="flow1Up" type="button" aria-label="Öka rum 1 med 0,5 liter per sekund">+ 0,5</button>
+<span style="min-width:58px">Rum 1</span><button id="flow1Down" type="button" aria-label="Minska rum 1 med 0,5 liter per sekund">− 0,5</button><input id="targetFlow1" type="number" min="0.5" step="0.5" value="" style="width:82px"> l/s<button id="flow1Up" type="button" aria-label="Öka rum 1 med 0,5 liter per sekund">+ 0,5</button>
 </div>
 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-<span style="min-width:58px">Rum 2</span><button id="flow2Down" type="button" aria-label="Minska rum 2 med 0,5 liter per sekund">− 0,5</button><input id="targetFlow2" type="number" min="0.5" step="0.5" value="5" style="width:82px"> l/s<button id="flow2Up" type="button" aria-label="Öka rum 2 med 0,5 liter per sekund">+ 0,5</button>
+<span style="min-width:58px">Rum 2</span><button id="flow2Down" type="button" aria-label="Minska rum 2 med 0,5 liter per sekund">− 0,5</button><input id="targetFlow2" type="number" min="0.5" step="0.5" value="" style="width:82px"> l/s<button id="flow2Up" type="button" aria-label="Öka rum 2 med 0,5 liter per sekund">+ 0,5</button>
 </div>
 <div id="roomFlowStatus" style="font-size:13px;line-height:1.55;margin-top:8px">Ändra önskat flöde för att balansera båda rummen med fläkt och spjäll.</div>
 </div>
@@ -1025,6 +1025,7 @@ function restoreProject(data){
  const normalize=snap=>{if(!snap)return null;const arrays={...(snap.arrays||{})};for(const k of ['inl','inletWeight','slotInlet','snk','bR','bD','autoBR','autoBD'])if(arrays[k]&&!Array.isArray(arrays[k]))arrays[k]=Object.keys(arrays[k]).sort((a,b)=>Number(a)-Number(b)).map(key=>arrays[k][key]);return{...snap,arrays}};
  roomSnapshots[1]=normalize(data.rooms[1]);roomSnapshots[2]=normalize(data.rooms[2]);
  if(data.shared)for(const id_ of sharedFieldIds)if(data.shared[id_]!==undefined)$(id_).value=data.shared[id_];
+ for(const id_ of ['targetFlow1','targetFlow2'])if(data.shared&&data.shared[id_]!==undefined)$(id_).dataset.initialized='yes';
  const which=data.activeRoom==='2'?'2':'1';
  $('roomPicker').value=which;
  restoringProject=false;
