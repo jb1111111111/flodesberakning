@@ -686,51 +686,46 @@ async function optimizeFlow(){
   busy=true;btn.disabled=true;$('opt').disabled=true;$('optlists').disabled=true;$('start').disabled=true;
   qOverride=0;const originalQ=lpsToM3s(gv('QT'));
   const barrierR=bR.slice(),barrierD=bD.slice();
+  const step=lpsToM3s(.5),baseQ=P.rv*P.area,capQ=5*baseQ,minQ=lpsToM3s(.01);
   const quickSolve=()=>{
     params();build();updQ();p.fill(0);let t=0;
     while(t<2600){const md=relax(100);t+=100;let mx=0;for(const i of flowCells)if(p[i]>mx)mx=p[i];if(md<=1e-7*mx&&t>=300)break}
   };
-  const meanVent=()=>{
-    if(!flowCells.length)return 0;
-    const qe=eqVent();
-    return qe.reduce((sum,value)=>sum+value,0)/qe.length;
-  };
   const evaluate=q=>{
-    $('QT').value=m3sToLps(q).toFixed(5);
+    $('QT').value=m3sToLps(q).toFixed(3);
     quickSolve();
-    return meanVent();
+    const qe=eqVent();
+    let min=Infinity,green=true;
+    for(const value of qe){if(value<min)min=value;if(value<P.rv*(1-1e-9))green=false}
+    return {q,min,green};
   };
-  let capped=false,iterations=0;
   try{
     if(!cntInl())throw new Error('Placera minst en tilluftspunkt först. Den här knappen ändrar inte tilluftsplaceringar.');
-    const baseQ=P.rv*P.area,capQ=5*baseQ,minQ=Math.max(1e-7,Math.min(baseQ*.001,capQ*.001));
-    const lowVent=evaluate(minQ);
-    if(!(lowVent>0))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
-    if(lowVent>=P.rv){
-      $('QT').value=m3sToLps(minQ).toFixed(3);
-    }else{
-      const highVent=evaluate(capQ);
-      if(highVent<P.rv){
-        capped=true;$('QT').value=m3sToLps(capQ).toFixed(3);
-      }else{
-        let lo=minQ,hi=capQ;
-        for(let i=0;i<24;i++){
-          const mid=(lo+hi)/2,v=evaluate(mid);iterations++;
-          if(v>=P.rv)hi=mid;else lo=mid;
-        }
-        $('QT').value=m3sToLps(hi).toFixed(3);
+    if(!flowCells.length)throw new Error('Det finns ingen sammanhängande ventilerad yta att optimera.');
+    const startQ=Math.max(minQ,Math.min(capQ,originalQ));
+    let found=evaluate(startQ),best=found,checks=1;
+    // Sök symmetriskt runt nuvarande flöde i fasta steg om 0,5 l/s.
+    const maxSteps=Math.ceil(Math.max(startQ-minQ,capQ-startQ)/step);
+    for(let n=1;n<=maxSteps&&!found.green;n++){
+      for(const q of [startQ+n*step,startQ-n*step]){
+        if(q<minQ-1e-12||q>capQ+1e-12)continue;
+        const result=evaluate(Math.max(minQ,Math.min(capQ,q)));checks++;
+        if(result.min>best.min)best=result;
+        if(result.green){found=result;break}
       }
+      if(n%4===0){m.textContent='Söker grönt luftflöde: '+checks+' flöden provade…';await new Promise(resolve=>setTimeout(resolve,0))}
     }
-    quickSolve();
-    const finalAverage=meanVent();
-    // Visa och spara samma avrundade flöde som användaren faktiskt får i fältet.
-    $('QT').value=m3sToLps(P.Q).toFixed(3);
+    const chosen=found.green?found:best;
+    $('QT').value=m3sToLps(chosen.q).toFixed(3);
     solve();
-    const verifiedAverage=meanVent();
+    const finalQE=eqVent();
+    let finalMin=Infinity,allGreen=true;
+    for(const value of finalQE){if(value<finalMin)finalMin=value;if(value<P.rv*(1-1e-9))allGreen=false}
     if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
     draw();
-    const achieved=verifiedAverage/P.rv*100;
-    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Genomsnittlig ventilation når '+achieved.toFixed(0)+' % av riktvärdet.'+(capped?' OBS: riktvärdet nåddes inte inom gränsen 5 × grundflödet.':' Målet söktes numeriskt med '+iterations+' iterationer och kontrollerades efter avrundning. ')+(verifiedAverage<P.rv*.995?' Det avrundade slutflödet ligger något under målet; öka QT marginellt om full måluppfyllelse krävs.':'')+' Tilluftspunkter och lister är oförändrade. Lokala områden med låg ventilation visas separat.';
+    m.textContent=allGreen
+      ? 'Grön yta hittad! Totalflöde: '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h ('+m3sToLps(P.Q).toFixed(1)+' l/s). Provade '+checks+' flöden i steg om ±0,5 l/s. Hela ytan når riktvärdet. Tilluftspunkter, lister och barriärer är oförändrade.'
+      : 'Hittade inget flöde som gör hela ytan grön inom sökområdet. Bästa provade flöde: '+m3sToLps(P.Q).toFixed(1)+' l/s ('+(P.Q*3600).toFixed(1)+' m³/h). Sämsta cellen når '+(finalMin/P.rv*100).toFixed(0)+' % av riktvärdet. Provade '+checks+' flöden i steg om ±0,5 l/s. Det kan krävas ändrad tilluftsplacering eller geometri.';
   }catch(e){m.textContent='Optimeringen avbröts: '+e.message;solve();draw()}
   finally{busy=false;btn.disabled=false;$('opt').disabled=false;$('optlists').disabled=false;$('start').disabled=false}
 }
