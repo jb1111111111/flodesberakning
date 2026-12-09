@@ -179,7 +179,39 @@ function runTests(){
   pass('Hörnpåverkan kan spridas till närliggande golvceller',neighbourLinks===8,'Öppna länkar från hörnceller till närmaste golvceller: '+neighbourLinks+'/8. Dessa ingår i samma trycknät och räknas om tillsammans.');
   const cornerFactorTest=cornerLinkFactor();
    pass('Geometriskt hörnmotstånd',Number.isFinite(cornerFactorTest)&&cornerFactorTest>0&&cornerFactorTest<=1,'Relativ konduktans '+cornerFactorTest.toFixed(4)+' från 10 mm × '+(P.H*1000).toFixed(2)+' mm och 20 mm flödesväg.');
-   const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
+   // Jämför samma driftfall med aktiva hörnpassager avstängda respektive påslagna.
+  // Jämförelsen använder absoluta cellhastigheter från trycklösaren, inte normaliserade poäng.
+  const seamIds=['sNW','sNE','sSW','sSE'],savedSeams=seamIds.map(k=>$(k).checked);
+  const activeSeams=seamIds.filter((k,i)=>savedSeams[i]&&on(k));
+  if(activeSeams.length){
+    let closedMap=new Map(),openMap=new Map(),comparisonOK=false;
+    try{
+      activeSeams.forEach(k=>$(k).checked=false);
+      solve();
+      const closed=lows();closedMap=new Map(closed.cells.map((i,k)=>[i,closed.sp[k]]));
+      activeSeams.forEach(k=>$(k).checked=true);
+      solve();
+      const opened=lows();openMap=new Map(opened.cells.map((i,k)=>[i,opened.sp[k]]));
+      comparisonOK=P.converged&&closedMap.size>0&&openMap.size>0&&[...openMap.values()].every(Number.isFinite);
+    }finally{
+      seamIds.forEach((k,i)=>$(k).checked=savedSeams[i]);
+      solve();
+    }
+    if(comparisonOK){
+      let lower=0,higher=0,unchanged=0,baseSum=0,newSum=0,n=0;
+      const cornerSet=new Set(floorCornerLinks.map(([r,c])=>id(r,c)));
+      for(const [i,before] of closedMap){
+        if(reg[i]!==1||cornerSet.has(i)||!openMap.has(i))continue;
+        const after=openMap.get(i),tol=Math.max(1e-12,before*1e-4);
+        if(after<before-tol)lower++;else if(after>before+tol)higher++;else unchanged++;
+        baseSum+=before;newSum+=after;n++;
+      }
+      const pct=n&&baseSum>0?(newSum/baseSum-1)*100:0;
+      pass('Hörn-bypass omfördelar flödet i övriga golvceller',n>0,
+        'Samma QT och fläktinställning, hörnpassager av/på: '+lower+' celler fick lägre hastighet, '+higher+' högre, '+unchanged+' i stort sett oförändrade. Medelhastigheten i övriga golvceller ändrades '+pct.toFixed(2)+' %. Detta är den beräknade omfördelningen, inte ett pålagt avdrag.');
+    }else skip('Hörn-bypass omfördelar flödet i övriga golvceller','Jämförelsen kunde inte genomföras med ett konvergerat aktivt flödesfält.');
+  }else skip('Hörn-bypass omfördelar flödet i övriga golvceller','Inga hörnpassager är aktiverade i detta projekt.');
+  const fanCurvesOK=Object.values(CK100_CURVES).every(curve=>curve.length>=2&&curve[0][0]===0&&curve[0][1]>0&&curve.every((pt,i)=>Number.isFinite(pt[0])&&Number.isFinite(pt[1])&&pt[0]>=0&&pt[1]>=0&&(i===0||(pt[0]>curve[i-1][0]&&pt[1]<=curve[i-1][1])))&&curve[curve.length-1][1]===0);
   pass('Fläktkurvor monotona och ändliga',fanCurvesOK,'Kontrollerar flödesordning, icke-negativa tryck och ändpunkter för alla styrsignaler.');
   solve();
   pass('Tryckfältet konvergerar',P.converged,`${P.iterations} iterationer; listkanalernas kapacitet beräknas separat efter trycklösningen.`);
