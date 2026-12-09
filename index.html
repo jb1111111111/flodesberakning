@@ -362,9 +362,11 @@ function setOperatingQ(q){
 }
 function lows(){
   const n=flowCells.length,sp=new Float64Array(n),nm=new Float64Array(n),vx=new Float64Array(n),vy=new Float64Array(n),cl=new Uint8Array(n),bk=[[],[]];
-  for(let k=0;k<n;k++){const i=flowCells[k],o=i*4;let x=0,y=0;
-    for(let s=0;s<NBn[i];s++){const f=(p[i]-p[NBj[o+s]])*NBw[o+s]*.5;x+=f*NBx[o+s];y+=f*NBy[o+s]}
-    vx[k]=x;vy[k]=y;sp[k]=Math.hypot(x,y)*vsc[i];cl[k]=P.air&&reg[i]!==1?1:0;bk[cl[k]].push(sp[k])}
+  for(let k=0;k<n;k++){const i=flowCells[k],o=i*4;let x=0,y=0,through=0;
+    for(let s=0;s<NBn[i];s++){const f=(p[i]-p[NBj[o+s]])*NBw[o+s]*.5;x+=f*NBx[o+s];y+=f*NBy[o+s];through+=Math.abs(f)}
+    vx[k]=x;vy[k]=y;
+    // Genomströmning summeras utan riktningskancellering, som annars kan dölja hörnflöden.
+    sp[k]=through*vsc[i];cl[k]=P.air&&reg[i]!==1?1:0;bk[cl[k]].push(sp[k])}
   const med=bk.map(a=>{a.sort((x,y)=>x-y);return a.length?(a[a.length>>1]||1e-12):1});
   for(let k=0;k<n;k++)nm[k]=sp[k]/med[cl[k]];
   const v=Array.from(nm).sort((a,b)=>a-b),kk=Math.max(1,Math.ceil(n*.05));
@@ -846,15 +848,19 @@ function draw(){
   for(const i of cells){const [r,c]=rc(i);g.fillRect(c*S,r*S,S,S);g.strokeRect(c*S,r*S,S,S)}
   const QE=eqVent();
   if(has)L.cells.forEach((i,k)=>{
-    const [r,c]=rc(i),s=L.nm[k],vx=L.vx[k],vy=L.vy[k],mg=Math.hypot(vx,vy);
-    if(s<.25){g.fillStyle='rgba(255,120,0,.45)';g.fillRect(c*S,r*S,S,S);g.strokeStyle='#c50';g.lineWidth=1.5;g.beginPath();g.moveTo(c*S+4,r*S+4);g.lineTo((c+1)*S-4,(r+1)*S-4);g.moveTo((c+1)*S-4,r*S+4);g.lineTo(c*S+4,(r+1)*S-4);g.stroke();return}
-    if(mg<1e-12)return;
-    const t=Math.min(QE[k]/P.rv,1),Ln=(.45+.55*t)*S*.9,ux=vx/mg,uy=vy/mg,cx=c*S+S/2,cy=r*S+S/2;
-    const x0=cx-ux*Ln/2,y0=cy-uy*Ln/2,x1=cx+ux*Ln/2,y1=cy+uy*Ln/2;
-    g.strokeStyle=`hsl(${t>=1?120:t*55},90%,40%)`;g.fillStyle=g.strokeStyle;g.lineWidth=2;
-    g.beginPath();g.moveTo(x0,y0);g.lineTo(x1,y1);g.stroke();
-    const h=Math.max(3.5,Math.min(5,Ln*.4));
-    g.beginPath();g.moveTo(x1,y1);g.lineTo(x1-ux*h-uy*h*.6,y1-uy*h+ux*h*.6);g.lineTo(x1-ux*h+uy*h*.6,y1-uy*h-ux*h*.6);g.fill();
+    const [r,c]=rc(i),s=L.nm[k],t=Math.min(QE[k]/P.rv,1),cx=c*S+S/2,cy=r*S+S/2;
+    if(QE[k]/P.rv<.25){g.fillStyle='rgba(255,120,0,.45)';g.fillRect(c*S,r*S,S,S);g.strokeStyle='#c50';g.lineWidth=1.5;g.beginPath();g.moveTo(c*S+4,r*S+4);g.lineTo((c+1)*S-4,(r+1)*S-4);g.moveTo((c+1)*S-4,r*S+4);g.lineTo(c*S+4,(r+1)*S-4);g.stroke();return}
+    // Rita varje betydande grannflöde separat, även när flera riktningar tar ut varandra.
+    let maxEdge=0;for(let z=0;z<NBn[i];z++)maxEdge=Math.max(maxEdge,Math.abs((p[i]-p[NBj[i*4+z]])*NBw[i*4+z]));
+    if(maxEdge<1e-14){g.fillStyle='#777';g.beginPath();g.arc(cx,cy,2.2,0,Math.PI*2);g.fill();return}
+    for(let z=0;z<NBn[i];z++){
+      const j=NBj[i*4+z],f=(p[i]-p[j])*NBw[i*4+z];if(Math.abs(f)<maxEdge*.08)continue;
+      const sign=f>=0?1:-1,ux=NBx[i*4+z]*sign,uy=NBy[i*4+z]*sign;
+      const len=S*(.12+.25*Math.sqrt(Math.abs(f)/maxEdge)),x1=cx+ux*len,y1=cy+uy*len,h=Math.max(2.5,Math.min(4,len*.45));
+      g.strokeStyle=`hsl(${t>=1?120:t*55},90%,40%)`;g.fillStyle=g.strokeStyle;g.lineWidth=1.7;
+      g.beginPath();g.moveTo(cx-ux*len*.35,cy-uy*len*.35);g.lineTo(x1,y1);g.stroke();
+      g.beginPath();g.moveTo(x1,y1);g.lineTo(x1-ux*h-uy*h*.55,y1-uy*h+ux*h*.55);g.lineTo(x1-ux*h+uy*h*.55,y1-uy*h-ux*h*.55);g.fill();
+    }
   });
   g.strokeStyle=line;g.lineWidth=3;g.lineCap='round';
   for(const i of cells){const [r,c]=rc(i);
