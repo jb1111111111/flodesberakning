@@ -669,11 +669,14 @@ async function optimizeFlow(){
     params();build();updQ();p.fill(0);let t=0;
     while(t<2600){const md=relax(100);t+=100;let mx=0;for(const i of flowCells)if(p[i]>mx)mx=p[i];if(md<=1e-7*mx&&t>=300)break}
   };
+  const meanVent=()=>{
+    if(!flowCells.length)return 0;
+    const qe=eqVent();
+    return qe.reduce((sum,value)=>sum+value,0)/qe.length;
+  };
   const need=()=>{
-    if(!flowCells.length)return Infinity;
-    const qe=eqVent(),v=Array.from(qe).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(v.length*.05));
-    const q5=v.slice(0,k).reduce((a,b)=>a+b,0)/k;
-    return q5>0?P.Q*P.rv/q5:Infinity;
+    const average=meanVent();
+    return average>0?P.Q*P.rv/average:Infinity;
   };
   let capped=false;
   try{
@@ -683,11 +686,10 @@ async function optimizeFlow(){
     if(!Number.isFinite(required))throw new Error('Ingen öppen väg mellan befintlig tilluft och utsug. Kontrollera gula barriärer.');
     const baseQ=P.rv*P.area,capQ=5*baseQ;capped=required>capQ;
     $('QT').value=Math.max(.001,m3sToLps(Math.min(required,capQ))).toFixed(3);
-    solve();const qe=Array.from(eqVent()).sort((a,b)=>a-b),k=Math.max(1,Math.ceil(qe.length*.05));
-    const q5=qe.slice(0,k).reduce((a,b)=>a+b,0)/k;
+    solve();const averageVent=meanVent();
     if(!barrierR.every((v,i)=>v===bR[i])||!barrierD.every((v,i)=>v===bD[i]))throw new Error('Intern kontroll: barriärerna ändrades oväntat.');
     draw();
-    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Sämsta 5 % når '+(q5/P.rv*100).toFixed(0)+' % av riktvärdet. Tilluftspunkter och lister är oförändrade.'+(capped?' OBS: för att nå riktvärdet i de sämsta cellerna krävdes '+m3sToLps(required).toFixed(0)+' l/s ('+(m3sToLps(required)*3.6).toFixed(0)+' m³/h), vilket är orimligt. Flödet begränsades därför till 5 × riktvärdesflödet. Orsaken är döda zoner, till exempel avstängda fickor bakom barriärer eller celler långt från tilluften, som ökat flöde inte kan ventilera. Flytta tilluft eller öppna barriärerna i stället.':'');
+    m.textContent='Optimering klar: totalflöde '+(originalQ*3600).toFixed(1)+' → '+(P.Q*3600).toFixed(1)+' m³/h. Genomsnittlig ventilation når '+(averageVent/P.rv*100).toFixed(0)+' % av riktvärdet. Tilluftspunkter och lister är oförändrade.'+(capped?' OBS: beräknat behov översteg 5 × riktvärdesflödet. Flödet begränsades därför till denna gräns. Lokala områden med låg ventilation kan fortfarande finnas och visas separat i visualiseringen.':' Lokala områden med låg ventilation visas separat i visualiseringen.');
   }catch(e){m.textContent='Optimeringen avbröts: '+e.message;solve();draw()}
   finally{busy=false;btn.disabled=false;$('opt').disabled=false;$('optlists').disabled=false;$('start').disabled=false}
 }
