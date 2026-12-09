@@ -127,6 +127,7 @@ function cornerLinkFactor(){
   return Math.max(1e-5,Math.min(1,gCorner/Math.max(gRef,1e-30)));
 }
 function isCornerFloorWallLink(i,j){
+  if(reg[i]!==1&&reg[j]===1){const t=i;i=j;j=t}
   if(reg[i]!==1||reg[j]===1||reg[j]===0)return false;
   const r=(i/W)|0,c=i-r*W;
   const corners=[
